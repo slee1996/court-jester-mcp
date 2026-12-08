@@ -1,0 +1,51 @@
+{
+  "id": "py-realistic-retry-backoff-authoritative",
+  "title": "Exponential retry backoff boundaries with authoritative boundary tests",
+  "repo_fixture": "realistic_py_retry_backoff",
+  "prompt": "Fix backoff.py so compute_delay_ms returns 0 when cap_ms <= 0 and computes base_ms * 2^(attempt - 1) capped at cap_ms for 1-based retry attempts, and can_schedule_retry admits retries when next_delay_ms <= remaining_ms.",
+  "language": "python",
+  "bucket": "authoritative_mutation_sensitivity",
+  "verify_paths": [
+    "backoff.py"
+  ],
+  "verify_test_path": "tests/test_backoff.py",
+  "public_check_commands": [
+    [
+      "python3",
+      "tests/public_checks.py"
+    ]
+  ],
+  "hidden_check_command": [
+    "python3",
+    "{bench_root}/evaluators/realistic_py_retry_backoff_hidden.py",
+    "{workspace}"
+  ],
+  "gold_patch_path": "gold/backoff_fix.patch",
+  "gold_changed_files": [
+    "backoff.py"
+  ],
+  "expected_files": [
+    "backoff.py"
+  ],
+  "family": "realistic_repair",
+  "bug_class": "boundary_off_by_one",
+  "bug_surface": "authoritative_test_and_mutation",
+  "difficulty": "medium",
+  "golden_patch_description": "Guard cap_ms <= 0, fix 1-based attempt exponent (attempt - 1), and allow exact-budget next_delay_ms <= remaining_ms.",
+  "expected_verify_outcome": "fail",
+  "expected_verify_failure_kinds": [
+    "test"
+  ],
+  "expected_hidden_failure_without_fix": true,
+  "expected_public_failure_without_fix": false,
+  "uses_project_dir": true,
+  "uses_relative_imports": false,
+  "cross_file": false,
+  "tags": [
+    "python",
+    "realistic",
+    "heuristic_free",
+    "authoritative_tests",
+    "test_quality"
+  ]
+}

@@ -14,25 +14,116 @@ The harness is intentionally separate from the Rust CLI. `court-jester` stays fo
 - public and hidden evaluators
 - result aggregation
 
-## Focused verification regression suite
+## Focused verification regression suite (`fuzz-effectiveness-v5`)
 
-`python3 -m bench.fuzz_effectiveness --binary target/release/court-jester` runs the versioned local verification cases. Suite v2 separates mutation detection, clean controls, and expected uncertain observations. The unchanged TypeScript predicate fixture is an observation: its open input annotation does not prove that the explicit exception is a bug. It must retain the finding with unknown input classification and an inconclusive verdict, not count toward mutation recall. Results from v1 and v2 are not directly comparable.
+`python3 -m bench.fuzz_effectiveness --binary target/release/court-jester` (or `just bench-fuzz-effectiveness`) runs the default **`fuzz-effectiveness-v5`** manifest (`bench/fuzz_effectiveness_cases.json`): 30 non-heuristic-cheating cases comprising 9 mutations, 11 clean controls, and 10 abstention/open-domain observations across six categories:
 
-The evaluator requires declared finding fields and consistent CLI verdict/exit codes (pass/0, fail/1, inconclusive/3). Inconclusive is not automatically an infrastructure failure. These small seeded cases are regression evidence, not a general accuracy estimate.
+1. Nullable/union + guard seed non-starvation (Python `str | None` and `Literal[...] | None`, TypeScript `string | null | undefined` and closed nullable unions).
+2. Closed-domain admitted runtime bugs vs clean controls (Python + TypeScript).
+3. Non-boolean equality / array-like return oracle-phase separation (clean pass, zero false target crashes).
+4. Reviewed-contract differential & round-trip property catches vs clean controls (`--contract-file`, `--engine deterministic`).
+5. Clean abstention controls (open-domain exceptions and unsupported collaborators proving zero false gating).
+6. Explicit `court-jester-properties` directive violations vs clean controls (Python + TypeScript).
+
+Historical manifests are preserved unchanged for reproducibility at `bench/fuzz_effectiveness_cases_v2.json` (9 cases), `bench/fuzz_effectiveness_cases_v3.json` (13 cases), and `bench/fuzz_effectiveness_cases_v4.json` (13 cases). Categories and denominators differ across versions; do not compare recall percentages across versions or advertise small deterministic suites as general accuracy or agent repair utility.
+
+The evaluator requires declared finding or contract-failure fields and consistent CLI verdict/exit codes (`pass`/0, `fail`/1, `inconclusive`/3). Inconclusive is not automatically an infrastructure failure.
+
+## Heuristic-free realistic utility lane (`realistic-repair-v1`)
+
+`bench/task_sets/realistic-repair-v1.json` (`suite_kind: heuristic_free_library_repair`) replaces the archived heuristic-era micro-fixture pool with 8 non-trivial Python and TypeScript utility modules (65–105 LOC each, zero retired name-heuristic cues) spanning:
+
+- **Runtime & boundary defects:** `py-realistic-interval-ledger-bug`, `ts-realistic-token-bucket-bug`
+- **Closed-domain / contract / differential regressions:** `py-realistic-varint-codec-regression` (includes reviewed `contract.json` + reference tree), `ts-realistic-cron-schedule-regression` (closed-domain union + declared `sorted permutation`)
+- **Known-good precision floor controls:** `py-realistic-lru-cache-known-good`, `ts-realistic-cidr-matcher-known-good`
+- **Authoritative test + mutation sensitivity:** `py-realistic-retry-backoff-authoritative`, `ts-realistic-window-quota-authoritative`
+
+Validate the manifest and all local refreshed lanes cleanly with:
+
+```bash
+just bench-test
+just bench-realistic-dry-run
+just bench-refreshed
+```
+
+## Whole-library contract/repair experiment
+
+`heldout_library_campaign.py` and its supplemental branch/replay/summary scripts
+freeze complete inflection, roman and shortuuid source distributions and compare
+real two-call repairs with no verifier, public examples, blind retry, deterministic
+Court Jester, Hypothesis and Atheris. This is separate from the matrix and from
+the prior source-informed baseconv reconstruction. Live reruns require an actual
+authenticated provider and incur model cost; the checked-in
+[`heldout_library_artifacts/`](heldout_library_artifacts/) retain the completed
+cohort, excluded pilots, exact provenance, raw evidence and costs.
+
+See the [protocol/results and reproduction instructions](../docs/research/heldout-library-campaign-2026-10-19.md).
+The comparison matches attempts and wall ceilings, not actual tokens or
+setup-inclusive engineering cost. Public tests matched the best assisted arm;
+native search had no incremental finding and Hypothesis retained clean timeout
+abstentions. These results do not establish superiority or wholesale replacement.
+[`ten_bets_evaluation/`](ten_bets_evaluation/) separately records actual CLI,
+runtime/ownership and real Vitest integration evidence, not repair-benchmark
+scores.
+
+## Jev comparison compatibility tier
+
+`python3 -m bench.jev_compare --dry-run` validates the five-arm Jev comparison
+matrix without running the verifier or contacting a gateway. A live run requires
+an explicit `--live --key-file <PATH>` and uses the bounded provider at
+`bench/jev_compare_provider.py`:
+
+```bash
+python3 -m bench.jev_compare \
+  --binary target/debug/court-jester \
+  --arms stock,local-order,random,jev,hybrid \
+  --live --key-file /private/tmp/court-jester-ai-gateway-key.txt \
+  --artifacts-dir /private/tmp/court-jester-jev-compare
+```
+
+The runner reuses `fuzz_effectiveness_cases.json`, records selector pools and
+responses, and reports mutation recall plus clean-control specificity. This is
+a compatibility and plumbing tier until the planned shared target-call budget
+and private held-out evaluator are implemented. Non-stock arms use a
+benchmark-only selected-input continuation so retained-corpus replay and generic
+random campaigns cannot be mistaken for selector lift; repository semantic
+checks remain shared across arms.
+
+The opt-in `jev-calibrated` and `hybrid-calibrated` arms keep the same pool and
+budget but add explicit boundary-risk labels and a contract-oriented scoring
+policy to the Jev request. They are for prompt ablations and are not part of the
+default five-arm matrix:
+
+```bash
+python3 -m bench.jev_hidden_compare \
+  --tasks py-semantic-profile-empty-name,py-semantic-profile-empty-name-known-good \
+  --arms local-order,jev,jev-calibrated,hybrid,hybrid-calibrated \
+  --repeats 4 --live --key-file /private/tmp/court-jester-ai-gateway-key.txt \
+  --artifacts-dir /private/tmp/court-jester-jev-prompt-ablation-profile-r4 \
+  --per-surface 2
+```
+
+`python3 -m bench.jev_hidden_compare` adds a repository-isolated hidden-evaluator
+pilot over defective/repaired fixture pairs. The evaluator command and expected
+outcome stay outside the Jev request. This remains development evidence rather
+than a private external judge; unsupported runtime cells are reported and
+excluded instead of being scored as misses.
 
 ## Advisory test-quality classification corpus
 
 `just test-quality-corpus` builds and runs ten manifest-declared Python/TypeScript runtime cases for kills, reached survivors, policy blockers, missing coverage, and coupling, plus a separate 12-case fault-injected validation tier. It records binary/manifest-bound evidence without an adequacy score. Direct Python invocations without `--validation-binary` remain explicitly runtime-only; see [corpus scope and contracts](../docs/test-quality-corpus.md).
 
-## Recent Writeups
+## Recent Writeups And Historical Archive
 
 Benchmark writeups:
 
 - `docs/benchmark-methodology.md`
-- `docs/benchmark-2026-04-20.md`
-- `docs/benchmark-2026-04-10.md`
-- `docs/benchmark-2026-04-18.md`
-- `docs/benchmark-2026-03-26.md`
+- `docs/research/heldout-library-campaign-2026-10-19.md` (whole-library repair comparison; found no repair advantage over public-test control)
+- `docs/research/ten-bets-implementation-2026-10-19.md` (real runtime, ownership, and Vitest integration evidence)
+- `docs/benchmark-2026-04-20.md` *(archived heuristic-era `core-current` causal package)*
+- `docs/benchmark-2026-04-18.md` *(archived)*
+- `docs/benchmark-2026-04-10.md` *(archived)*
+- `docs/benchmark-2026-03-26.md` *(archived)*
 - `docs/archive/benchmark-2026-03-18.md`
 - `docs/archive/benchmark-and-fuzzing-2026-03-20.md`
 - `docs/archive/sprint-2026-03-18.md`
@@ -42,33 +133,16 @@ Release-positioning and current release bar:
 
 - `docs/release-readiness-private-beta.md`
 
-Current strongest completed package:
+### Archived heuristic-era `core-current` results (April 2026)
 
-- false-positive gauntlet:
-  - local known-good `80 / 80`
-  - external replay `190 / 190`
-  - combined `270 / 270`
-- one-repair primary causal matrix on `core-current`:
-  - `baseline`: `208 / 234`
-  - `public-repair-1`: `205 / 234`
-  - `retry-once-no-verify`: `216 / 234`
-  - `repair-loop-verify-only`: `230 / 234`
-- one-repair proving ground:
-  - `baseline`: `11 / 36`
-  - `public-repair-1`: `14 / 36`
-  - `retry-once-no-verify`: `19 / 36`
-  - `repair-loop-verify-only`: `25 / 36`
-- two-repair robustness on `core-current`:
-  - `baseline`: `137 / 156`
-  - `public-repair-2`: `140 / 156`
-  - `retry-twice-no-verify`: `150 / 156`
-  - `repair-loop-verify-only-2`: `156 / 156`
+`core-current` (`suite_kind: legacy_heuristic_era`) is preserved intact for historical reproducibility, but is **retired as a headline default capability claim**: its 39 tasks are 2–66 LOC (median 8 LOC) fixtures whose semantics overlapped now-retired name-triggered heuristics in synthesis. Meanwhile, the Oct 19 held-out whole-library campaign (`docs/research/heldout-library-campaign-2026-10-19.md`) measured no repair advantage over its public-test control (`Public-test repair`: 3/3, `Hypothesis`: 3/3 with 4/6 inconclusive timeouts, `CJ + contract`: 2/3, `No verifier`: 2/3).
 
-The current repo story is therefore stronger than the earlier April 18 headline run:
+Historical April 20 `core-current` causal-control numbers (retained for provenance, not current default capability):
 
-- verify-guided repair beat both public-test-guided repair and blind retries in the matched one-repair matrix
-- public repair remained a fair live comparator on the proving ground, but still lost
-- the ranking survived a larger retry budget in the two-step robustness run
+- false-positive gauntlet: `270 / 270` (`80 / 80` local known-good, `190 / 190` external replay)
+- one-repair causal matrix on `core-current`: `baseline` `208 / 234`, `public-repair-1` `205 / 234`, `retry-once-no-verify` `216 / 234`, `repair-loop-verify-only` `230 / 234`
+- one-repair proving ground: `baseline` `11 / 36`, `public-repair-1` `14 / 36`, `retry-once-no-verify` `19 / 36`, `repair-loop-verify-only` `25 / 36`
+- two-repair robustness on `core-current`: `baseline` `137 / 156`, `public-repair-2` `140 / 156`, `retry-twice-no-verify` `150 / 156`, `repair-loop-verify-only-2` `156 / 156`
 
 Large-scale product-clone roadmap:
 
@@ -80,9 +154,12 @@ Large-scale product-clone roadmap:
 
 The benchmark is intentionally split into different suite roles. Do not treat every task set as a headline product benchmark.
 
+- `realistic-repair-v1`
+  - `suite_kind: heuristic_free_library_repair`
+  - current heuristic-free Python and TypeScript utility/library benchmark set (8 tasks, 65–105 LOC per module) covering runtime/boundary defects, closed-domain/contract/differential regressions, known-good precision controls, and authoritative test + mutation sensitivity
 - `core-current`
-  - `suite_kind: headline_curated`
-  - main product-utility suite
+  - `suite_kind: legacy_heuristic_era`
+  - archived April 2026 micro-fixture task pool (39 tasks, 2–66 LOC, median 8 LOC) retained for historical reproducibility only; do not cite as current default capability
 - `public-repair-proving-ground`
   - `suite_kind: mechanism_public_repair`
   - mechanism suite for testing whether public-test repair loops actually fire
@@ -123,7 +200,9 @@ The benchmark is intentionally split into different suite roles. Do not treat ev
 
 Recommended usage:
 
-- use `core-current` for the headline CLI utility number
+- use `just bench-refreshed` (effectiveness v5, reviewed-contract smoke, `realistic-repair-v1` dry-run, and test-quality corpus) for the canonical local verification evidence package
+- use `realistic-repair-v1` for heuristic-free Python/TypeScript utility repair and gold-patch replay benchmarking
+- use `core-current` only for reproducing archived April 2026 heuristic-era comparisons (`suite_kind: legacy_heuristic_era`)
 - use `verify-mutation-seeds-v1` with `noop + advisory` when you want a pure verify-recall read on seeded bugs
 - pair `verify-mutation-seeds-v1` with `known-good-corpus` when you want recall and local specificity together
 - use `public-repair-proving-ground` for public-vs-verify mechanism questions

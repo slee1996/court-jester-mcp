@@ -415,7 +415,7 @@ fn python_average_order_value_is_not_treated_as_comparator() {
 }
 
 #[test]
-fn python_query_string_serializer_gets_semantic_examples() {
+fn python_query_string_serializer_does_not_fire_without_directive() {
     let a = make_analysis(
         vec![func(
             "canonical_query",
@@ -424,26 +424,36 @@ fn python_query_string_serializer_gets_semantic_examples() {
         )],
         vec![],
     );
-    let (plan, code) = synthesize_with_advisory_contract(
-        &a,
-        &Language::Python,
-        "canonical_query",
-        "query_string_serializer",
-    );
-    assert_advisory_contract(&plan, "canonical_query", "query_string_serializer");
-    assert_advisory_semantic_probe(&code, "canonical_query");
+    let code = synthesize_calls(&a, &Language::Python);
     assert!(
-        code.contains("_parse_qsl(value, keep_blank_values=True)")
-            && code.contains("_expected_pairs, \"query_pairs\""),
-        "query-string probe must parse the serialized output, got: {code}"
+        !code.contains("_ascii_fold") && !code.contains("Query semantics"),
+        "name-only query serializer must not emit hardcoded accent-fold/query-string heuristics, got: {code}"
     );
     assert!(
-        code.contains("_ascii_fold(\"naïve café\")"),
-        "query-string probe must check accent folding, got: {code}"
+        !code.contains("Nullish string leak"),
+        "name-only serializer must not emit no_nullish_string without explicit directive, got: {code}"
+    );
+}
+
+#[test]
+fn python_declared_nonempty_and_no_nullish_string_directives_work() {
+    let mut display = func("display_name", vec![("value", Some("str"))], Some("str"));
+    display.declared_properties = vec!["nonempty_string".into()];
+    let mut serializer = func(
+        "serialize_params",
+        vec![("params", Some("dict[str, str | None]"))],
+        Some("str"),
+    );
+    serializer.declared_properties = vec!["no_nullish_string".into()];
+    let a = make_analysis(vec![display, serializer], vec![]);
+    let code = synthesize_calls(&a, &Language::Python);
+    assert!(
+        code.contains("_cj_require(\"nonempty_string\""),
+        "explicit nonempty_string directive must emit check in Python, got: {code}"
     );
     assert!(
-        code.contains("{\"filters\": [{\"label\": \"pro\"}, None, \" beta \"]}"),
-        "query-string probe must cover nested non-scalars, got: {code}"
+        code.contains("_cj_require(\"no_nullish_string\""),
+        "explicit no_nullish_string directive must emit check in Python, got: {code}"
     );
 }
 
@@ -1224,22 +1234,34 @@ fn typescript_non_exported_string_helper_skips_name_cued_properties() {
 }
 
 #[test]
-fn typescript_non_exported_structured_identifier_helper_gets_nonempty_string() {
+fn typescript_nonempty_string_requires_explicit_directive() {
     let mut helper = func(
         "primaryCity",
         vec![("user", Some("{ city?: string | null } | null"))],
         Some("string"),
     );
     helper.is_exported = false;
-    let a = make_analysis(vec![helper], vec![]);
+    let a = make_analysis(vec![helper.clone()], vec![]);
     let code = synthesize_calls(&a, &Language::TypeScript);
     let fuzz_call = code
         .lines()
         .find(|line| line.contains("_fuzzOne(\"primaryCity\""))
         .unwrap_or("");
     assert!(
-        fuzz_call.contains("\"nonempty_string\""),
-        "structured identifier helper should get nonempty_string, got: {fuzz_call}"
+        !fuzz_call.contains("\"nonempty_string\""),
+        "name cues alone must not trigger nonempty_string, got: {fuzz_call}"
+    );
+
+    helper.declared_properties = vec!["nonempty_string".into()];
+    let declared_code =
+        synthesize_calls(&make_analysis(vec![helper], vec![]), &Language::TypeScript);
+    let declared_call = declared_code
+        .lines()
+        .find(|line| line.contains("_fuzzOne(\"primaryCity\""))
+        .unwrap_or("");
+    assert!(
+        declared_call.contains("\"nonempty_string\""),
+        "explicit nonempty_string directive must enable nonempty_string, got: {declared_call}"
     );
 }
 
@@ -1345,12 +1367,12 @@ fn typescript_uses_interface_fields() {
         "number field must use the numeric domain generator, got: {code}"
     );
     assert!(
-        code.contains("name: [_fuzzStr(), \"\", \"   \"][_fuzzIntRange(0, 2)]"),
-        "required string name must use string-domain edge values, got: {code}"
+        code.contains("name: _fuzzStr()"),
+        "required string field must use the string domain generator without field-name bias, got: {code}"
     );
     assert!(
-        code.contains("email: _fuzzBool() ? null : [[_fuzzStr(), null][_fuzzIntRange(0, 1)], \"\", \"   \"][_fuzzIntRange(0, 2)]"),
-        "optional nullable email must sample null and string-domain edge values, got: {code}"
+        code.contains("email: _fuzzBool() ? null : [_fuzzStr(), null][_fuzzIntRange(0, 1)]"),
+        "optional nullable string field must sample null and string domain values, got: {code}"
     );
 }
 
@@ -1386,7 +1408,7 @@ fn typescript_query_string_serializer_gets_semantic_examples() {
 }
 
 #[test]
-fn typescript_query_string_serializer_does_not_assume_deep_brackets_without_context() {
+fn typescript_query_string_serializer_does_not_fire_without_directive() {
     let a = make_analysis(
         vec![func(
             "canonicalQuery",
@@ -1398,11 +1420,19 @@ fn typescript_query_string_serializer_does_not_assume_deep_brackets_without_cont
     let code = synthesize_calls(&a, &Language::TypeScript);
     assert!(
         !code.contains("filter[tags][]"),
-        "query-string harness should not infer nested bracket semantics without context, got: {code}"
+        "query-string harness should not infer nested bracket semantics without directive, got: {code}"
     );
     assert!(
-        code.contains("_asciiFold(\"naïve café\")"),
-        "canonical query harness should keep canonical accent folding, got: {code}"
+        !code.contains("_asciiFold") && !code.contains("Query semantics"),
+        "name-only query serializer must not inject hardcoded accent-folding heuristics, got: {code}"
+    );
+    let fuzz_call = code
+        .lines()
+        .find(|line| line.contains("_fuzzOne(\"canonicalQuery\""))
+        .expect("canonicalQuery fuzz call");
+    assert!(
+        !fuzz_call.contains("\"no_nullish_string\""),
+        "name-only query serializer must not enable no_nullish_string without directive, got: {fuzz_call}"
     );
 }
 
@@ -1458,12 +1488,22 @@ fn typescript_query_string_parser_setting_param_uses_extended_mode() {
 }
 
 #[test]
-fn typescript_same_value_zero_exact_standard_name_gets_semantic_examples() {
-    let same_value_zero = func(
+fn typescript_same_value_zero_requires_explicit_directive() {
+    let mut same_value_zero = func(
         "sameValueZero",
         vec![("left", Some("unknown")), ("right", Some("unknown"))],
         Some("boolean"),
     );
+    let name_only_code = synthesize_calls(
+        &make_analysis(vec![same_value_zero.clone()], vec![]),
+        &Language::TypeScript,
+    );
+    assert!(
+        !name_only_code.contains("SameValueZero semantics"),
+        "name-only sameValueZero must not fire without explicit directive, got: {name_only_code}"
+    );
+
+    same_value_zero.declared_properties = vec!["same_value_zero".into()];
     let a = make_analysis(vec![same_value_zero], vec![]);
     let (plan, code) = synthesize_with_advisory_contract(
         &a,
@@ -1475,11 +1515,11 @@ fn typescript_same_value_zero_exact_standard_name_gets_semantic_examples() {
     assert_advisory_semantic_probe(&code, "sameValueZero");
     assert!(
         code.contains("[\"NaN equals NaN\", NaN, NaN, true]"),
-        "SameValueZero probe must check NaN reflexivity, got: {code}"
+        "declared SameValueZero probe must check NaN reflexivity, got: {code}"
     );
     assert!(
         code.contains("[\"zero sign ignored\", 0, -0, true]"),
-        "SameValueZero probe must check signed-zero equivalence, got: {code}"
+        "declared SameValueZero probe must check signed-zero equivalence, got: {code}"
     );
 }
 
@@ -1602,7 +1642,7 @@ fn typescript_http_static_file_property_gets_middleware_examples() {
 }
 
 #[test]
-fn typescript_feature_flag_resolver_gets_explicit_false_semantics() {
+fn typescript_retired_benchmark_name_heuristics_do_not_fire() {
     let classes = vec![ClassInfo {
         name: "Config".into(),
         bases: vec![],
@@ -1615,129 +1655,52 @@ fn typescript_feature_flag_resolver_gets_explicit_false_semantics() {
         }],
     }];
     let a = make_analysis(
-        vec![func(
-            "betaCheckoutEnabled",
-            vec![("config", Some("Config"))],
-            Some("boolean"),
-        )],
+        vec![
+            func(
+                "betaCheckoutEnabled",
+                vec![("config", Some("Config"))],
+                Some("boolean"),
+            ),
+            func(
+                "compareVersions",
+                vec![("left", Some("string")), ("right", Some("string"))],
+                Some("number"),
+            ),
+            func(
+                "matchesCaret",
+                vec![("version", Some("string")), ("range", Some("string"))],
+                Some("boolean"),
+            ),
+            func(
+                "defaults",
+                vec![
+                    ("target", Some("Record<string, unknown>")),
+                    ("source", Some("Record<string, unknown>")),
+                ],
+                Some("Record<string, unknown>"),
+            ),
+        ],
         classes,
     );
-    let (plan, code) = synthesize_with_advisory_contract(
-        &a,
-        &Language::TypeScript,
-        "betaCheckoutEnabled",
-        "feature_flag_override",
-    );
-    assert_advisory_contract(&plan, "betaCheckoutEnabled", "feature_flag_override");
-    assert_advisory_semantic_probe(&code, "betaCheckoutEnabled");
+    let code = synthesize_calls(&a, &Language::TypeScript);
+    for retired in [
+        "Feature flag semantics",
+        "Semver compare semantics",
+        "Semver caret semantics",
+        "Defaults semantics",
+    ] {
+        assert!(
+            !code.contains(retired),
+            "retired benchmark heuristic {retired:?} must not be synthesized, got: {code}"
+        );
+    }
+    let compare_call = code
+        .lines()
+        .find(|line| line.contains("_fuzzOne(\"compareVersions\""))
+        .expect("compareVersions should still be fuzzed");
     assert!(
-        code.contains("(betaCheckoutEnabled as Function)(_args[0])")
-            && code.contains("[{ flags: { [_flagKey]: false } }], false, \"bool\""),
-        "feature-flag probe must preserve an explicit false override, got: {code}"
-    );
-    assert!(
-        code.contains("[[{}], [{ flags: { [_flagKey]: null } }]], true, \"boolean_equal\""),
-        "feature-flag probe must compare a nested null with fallback behavior, got: {code}"
-    );
-}
-
-#[test]
-fn typescript_semver_compare_gets_prerelease_semantics() {
-    let a = make_analysis(
-        vec![func(
-            "compareVersions",
-            vec![("left", Some("string")), ("right", Some("string"))],
-            Some("number"),
-        )],
-        vec![],
-    );
-    let (plan, code) = synthesize_with_advisory_contract(
-        &a,
-        &Language::TypeScript,
-        "compareVersions",
-        "semver_compare",
-    );
-    assert_advisory_contract(&plan, "compareVersions", "semver_compare");
-    assert_advisory_semantic_probe(&code, "compareVersions");
-    assert!(
-        code.contains("[\"1.0.0-beta.1\", \"1.0.0\", -1]"),
-        "semver comparison probe must check prerelease-vs-release ordering, got: {code}"
-    );
-    assert!(
-        code.contains("[\"1.0.0+build.1\", \"1.0.0+build.9\", 0]"),
-        "semver comparison probe must ignore build metadata, got: {code}"
-    );
-}
-
-#[test]
-fn typescript_semver_caret_gets_zero_major_semantics() {
-    let a = make_analysis(
-        vec![func(
-            "matchesCaret",
-            vec![("version", Some("string")), ("range", Some("string"))],
-            Some("boolean"),
-        )],
-        vec![],
-    );
-    let (plan, code) = synthesize_with_advisory_contract(
-        &a,
-        &Language::TypeScript,
-        "matchesCaret",
-        "semver_caret",
-    );
-    assert_advisory_contract(&plan, "matchesCaret", "semver_caret");
-    assert_advisory_semantic_probe(&code, "matchesCaret");
-    assert!(
-        code.contains("[\"1.3.0-beta.1\", \"^1.2.3\", false]"),
-        "semver caret probe must exclude prereleases, got: {code}"
-    );
-    assert!(
-        code.contains("[\"1.0.2-beta.3\", \"^1.0.2\", false]"),
-        "semver caret probe must exclude prereleases at a stable same-core range, got: {code}"
-    );
-    assert!(
-        code.contains("[\"0.3.0\", \"^0.2.3\", false]"),
-        "semver caret probe must enforce zero-major upper bounds, got: {code}"
-    );
-}
-
-#[test]
-fn typescript_defaults_gets_null_and_inherited_semantics() {
-    let a = analyze(
-        r#"
-export function defaults<T>(
-    object: T,
-    ...sources: Array<object | null | undefined>
-): T {
-    return Object.assign(object, ...sources);
-}
-"#,
-        &Language::TypeScript,
-    );
-    let (plan, code) = synthesize_with_advisory_contract(
-        &a,
-        &Language::TypeScript,
-        "defaults",
-        "defaults_semantics",
-    );
-    assert_advisory_contract(&plan, "defaults", "defaults_semantics");
-    assert_advisory_semantic_probe(&code, "defaults");
-    assert!(
-        code.contains("_fuzzOne(\"defaults\", 30, () => [_fuzzObject(), ...Array.from"),
-        "defaults must retain runtime checking with object-shaped generated input, got: {code}"
-    );
-    assert!(
-        code.contains("(defaults as Function)(_args[0], _args[1])")
-            && code.contains("() => [{ a: null }, { a: 1 }], null"),
-        "defaults probe must preserve null target values, got: {code}"
-    );
-    assert!(
-        code.contains("() => [{ a: undefined }, { a: 1 }], 1"),
-        "defaults probe must fill undefined target values, got: {code}"
-    );
-    assert!(
-        code.contains("globalThis.Object.create({ inherited: 7 })"),
-        "defaults probe must exercise inherited enumerable keys, got: {code}"
+        compare_call.contains("\"comparator\""),
+        "typed (string, string) -> number comparator must retain universal antisymmetry check, got: {compare_call}"
     );
 }
 

@@ -1,12 +1,12 @@
 # Court Jester
 
-> **Public alpha / experimental**: Court Jester is under active development. CLI flags, output fields, and behavior may still change. The benchmark evidence is strong, but the tool is still early and should be treated as an alpha verifier, not a stable general-purpose coding product.
+> **Public alpha / experimental**: Court Jester is under active development. CLI flags, output fields, and behavior may still change. Treat it as an early adversarial verifier and reviewed-contract runner for Python and TypeScript utility code, not a drop-in replacement for a real test suite.
 
-**Court Jester is a CLI for making AI-generated Python and TypeScript code fail as fast as possible before the agent declares victory.**
+**Court Jester is a CLI for making AI-generated Python and TypeScript code fail fast with concrete, replayable counterexamples before an agent declares victory.**
 
-AI coding agents confidently ship code that looks right but quietly breaks on edge cases. They don't know what they don't know. Court Jester runs right after the edit, tries to break the changed file immediately, and turns "this looks done" into a concrete repro the agent can repair.
+AI coding agents confidently ship code that looks right on happy paths but breaks on boundary inputs, closed-domain edge cases, or compatibility regressions. Court Jester runs immediately after an edit, probes changed callables or reviewed contracts inside an owned workspace, and returns typed `pass`, `fail`, or `inconclusive` evidence so the agent (or CI) knows whether to repair, fix the environment, or add a contract/test.
 
-Today, the clearest way to think about Court Jester is: a strong alpha for Python and TypeScript repair loops, especially on library and utility code, not a polished universal answer for arbitrary repos.
+Today, Court Jester works best on Python and TypeScript library and utility code with clear signatures, closed domains, explicit `court-jester-properties` directives, reviewed contracts, or authoritative tests — not as a universal silver bullet for arbitrary app monoliths.
 
 ```text
 agent edits code -> court-jester verify
@@ -50,7 +50,7 @@ Release and CI wiring docs:
 
 - Large app codebases where most value lives in integration glue, UI state, routing, auth flows, or framework wiring
 - Product surfaces where end-to-end app behavior matters more than local file semantics
-- Broad arbitrary-repo claims: the benchmark story is strong, but it is still an alpha, not a general guarantee on any repo
+- Broad arbitrary-repo claims: this is an alpha verifier with explicit abstention boundaries, not a general correctness guarantee on any repo
 - Languages beyond Python and TypeScript
 - Full CI replacement: Court Jester is a hostile verifier for agent loops, not a substitute for a real test suite
 - Large framework or monolith construction tasks as a universal default workflow
@@ -145,6 +145,44 @@ court-jester verify \
   --project-dir .
 ```
 
+### Reviewed Python contracts
+
+For class-based APIs or semantics that should not be guessed, generate a
+reviewable contract and explicitly approve its domains and oracle:
+
+```bash
+court-jester contract init --file src/library.py --language python \
+  --project-dir . --contract-file reviewed.json
+# Review the extracted examples/constructor context and set approved=true.
+court-jester verify --file src/library.py --language python \
+  --project-dir . --contract-file reviewed.json \
+  --engine deterministic --max-calls 256 --seed 1
+```
+
+`init` does not import candidate code and intentionally exits inconclusive until
+review. The deterministic, Hypothesis and Atheris engines share input admission
+and explicit oracles; missing engines are inconclusive, never silent fallbacks.
+Exported singleton methods and explicit constructor recipes need no forwarding
+functions. Reference comparisons additionally require `--base-file` and
+`--base-project-dir`. See [the contract schema, lifecycle, replay and limits](docs/signature-contract-bets.md#reviewed-callable-contracts-2026-10-19).
+
+Hypothesis and Atheris are optional search backends, not stronger oracles.
+Select them explicitly and size the wall/call budgets for the library; a clean
+search that times out is inconclusive, not a pass. The
+[held-out comparison](docs/research/heldout-library-campaign-2026-10-19.md)
+found no repair advantage over its public-test control.
+
+Check a required engine before a campaign:
+
+```bash
+court-jester doctor --language python --project-dir . \
+  --require-capability hypothesis --require-capability atheris
+```
+
+The default `verify` path remains available without a reviewed contract.
+
+### Direct TypeScript verification
+
 TypeScript with an authoritative test file and the stable advisory behavior-sensitivity check:
 
 ```bash
@@ -158,7 +196,7 @@ court-jester verify \
 
 Direct `verify` requires exactly one `--test-file` when `--test-quality [N]` is enabled. Omitting `N` uses 8 mutants; explicit budgets must be from 1 through 32. `--tests-only` is optional: without it, the normal verification pipeline runs before the advisory `test_quality` stage.
 
-TypeScript `--test-file` uses `--test-runner auto` by default. That path prefers Bun when the authoritative test imports `bun:test`; otherwise it uses the Node path. Use `--test-runner node|bun|repo-native` to override.
+TypeScript `--test-file` uses `--test-runner auto` by default. Exact test-file imports (`node:test`, `bun:test`, `vitest`, `@jest/globals`) take precedence over repository-level runner configs; Python `--test-runner repo-native` and pytest-shaped `auto` test files execute via `pytest` (never silently downgrading to plain `python3` with zero executed tests). Zero-test collection/config/module-load failures classify as `inconclusive` environment blockers rather than assertion failures. Use `--test-runner node|bun|repo-native` to override.
 
 The bounded campaign uses conservative comparison-boundary, equality, condition-negation, and boolean mutants. A mutant is judged only after the authoritative test enters its exact mutated public surface:
 
@@ -199,12 +237,15 @@ Supported declarative properties today:
 - `antisymmetric`
 - `bounded`
 - `no_nullish_string`
+- `involution`
+- `same_value_zero`
+- `query_nested_brackets`
 
-Precedence:
+Precedence and explicitness:
 
-- explicit properties are additive: they turn checks on even when the function name would not have triggered a built-in heuristic
-- built-in heuristics still run unless separately suppressed
-- `antisymmetric` maps to the existing comparator-style contract checks
+- Domain-specific function-name heuristics (`nonempty_string`, `no_nullish_string`, query-string/accent-fold, defaults, feature-flag, semver compare/caret, and name-triggered `samevaluezero`) are retired from automatic synthesis; opt in explicitly via `court-jester-properties ...` directives or reviewed contracts.
+- Universal structural/runtime checks (return-type checks, consistency with array-protocol oracle separation, admitted closed-domain runtime exceptions, and typed comparator antisymmetry) still run automatically.
+- `antisymmetric` maps to the comparator-style contract checks.
 
 Write JSON reports to disk:
 
@@ -282,7 +323,7 @@ Useful `verify` flags:
 - `--output-dir <PATH>`: persist JSON reports
 - `--report-level full|minimal`: choose full debug output or CI-sized reports
 - `--suppressions-file <PATH>`: JSON suppression rules for known findings
-- CI `--candidate-state committed --output-dir <PATH>`: select candidate source/tests/configuration from `--head` and retain its workspace for replay; default state is `working-tree`. See [repository configuration](docs/repository-config.md).
+- CI `--candidate-state working-tree|committed` (default `working-tree`): `working-tree` unions tracked committed/staged/unstaged diffs with untracked eligible Python/TypeScript/JS files (`.py`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`), reports explicit selection accounting, and returns `inconclusive` (exit `3`) when zero eligible files are checked instead of falsely passing. `committed` selects source/tests/config from `--head` and retains its workspace when `--output-dir` is set. See [repository configuration](docs/repository-config.md).
 - `--no-auto-seed`: disable automatic seed extraction from nearby tests and simple literal call sites
 - `--native-fuzz-engine off|auto|atheris|jazzer` with `--native-fuzz-runs <N>`: opt into an installed coverage-guided engine after the deterministic campaign. `auto` selects Atheris for Python or Jazzer.js for TypeScript and reports unavailable engines explicitly instead of silently falling back.
 - `--llm-plateau-command <PATH>`: opt into an external JSON seed proposer only after the retained deterministic corpus stops growing; accepted seeds still run through the normal sandbox, finding, minimization, and replay pipeline.
@@ -307,7 +348,8 @@ Runtime and evidence controls:
 - Add `--probe-entrypoint` to explicitly run one configured/selected test entrypoint and check that the target module loads. This executes trusted project code; success is readiness evidence, not a coverage guarantee. `just onboarding-check` exercises the fresh Python-project setup flow. See [entrypoint readiness](docs/repository-config.md#opt-in-entrypoint-readiness).
 - `court-jester replay --report <PATH> --finding <ID>` reruns a persisted structured repro and returns a typed replay outcome.
 - For differential findings, replay defaults to both historical snapshots. Add `--candidate-project-dir <ROOT>` to compare the current candidate and its imports with the saved baseline after a repair. Only `check_passed: true` establishes successful agreement for that recorded input; see the [replay contract](docs/report-schema.md).
-- `just bench-fuzz-effectiveness` runs the seeded mutation/control lane and reports mutation recall plus clean-control specificity. The command exits nonzero on any expected-finding, stage, verdict, or specificity mismatch.
+- `just bench-fuzz-effectiveness` runs **`fuzz-effectiveness-v5`** (30 non-heuristic-cheating cases: nullable/union seed non-starvation, closed-domain admitted bugs vs controls, non-boolean array-like oracle separation, reviewed-contract differential & round-trip catches vs controls, clean abstention controls, and declared `court-jester-properties` directives). The command exits nonzero on any expected-finding, contract-failure, stage, verdict, or specificity mismatch.
+- `just bench-refreshed` runs all four local refreshed verification lanes together (`fuzz-effectiveness-v5`, `scripts/smoke_contracts.py`, `realistic-repair-v1` dry-run, and `bench.test_quality_corpus`).
 
 ### Keep a finding as a regression test
 
@@ -345,7 +387,7 @@ Use `court-jester --help` for the full CLI help text.
 - `2`: CLI usage, argument, or setup error before a report
 - `3`: verification was inconclusive (coverage, runtime, timeout, or other missing evidence)
 
-Verify and persisted reports carry `schema_version: 3` at the top level. Reports expose typed `verdict` and `strength`; stages use `status` values such as `passed`, `failed`, `inconclusive`, `advisory`, and `skipped`. The stability contract for keys and findings lives in [docs/report-schema.md](docs/report-schema.md).
+Verify and persisted reports carry `schema_version: 3` at the top level alongside consistent `tool` and `candidate` provenance. Minimal and `repair-json` views coalesce equivalent findings and bound repetitive output explicitly (`occurrences`, `findings_omitted`, `truncated`), and every `inconclusive` verdict guarantees at least one typed blocking diagnostic. Reports expose typed `verdict` and `strength`; stages use `status` values such as `passed`, `failed`, `inconclusive`, `advisory`, and `skipped`. The stability contract for keys and findings lives in [docs/report-schema.md](docs/report-schema.md).
 
 The intended repair view is `court-jester verify ... --summary repair-json`: it returns `recommended_action` (`repair`, `inspect_environment`, `add_contract_or_test`, or `none`) without changing the exit code.
 Benchmark evidence is a separate contract: when matrix, run, result, summary, or evidence-manifest files are generated or supplied, they use `artifact_schema_version: 1` and require verifier schema `3`. Missing or mixed versions are abstentions (or hard errors in strict evidence mode), not successful runs. This format contract does not imply that a test-quality-specific matrix, oracle, result set, or evidence bundle is committed or gates the advisory feature. The general benchmark harness supports `--verify-runtime-profile local-trusted|isolated`, `--doctor-report`, `--gate-policy none|private-beta-default|strict-heldout`, `--evidence-bundle`, and opt-in `--shadow-records`; shadow records never change run success.
@@ -361,32 +403,22 @@ That makes it easy to use in:
 
 ## Evidence
 
-Court Jester's strongest finished benchmark package is now the full causal-control package, not just the earlier one-arm verify-only rerun.
+Court Jester's evaluation is split into explicit, non-conflated lanes so deterministic verifier behavior, reviewed-contract fidelity, advisory mutation sensitivity, and live agent-repair trials are never mixed into one inflated headline number:
 
-- One-repair causal matrix on `core-current`:
-  - `baseline`: `208 / 234`
-  - `public-repair-1`: `205 / 234`
-  - `retry-once-no-verify`: `216 / 234`
-  - `repair-loop-verify-only`: `230 / 234`
-- Public-repair proving ground:
-  - `baseline`: `11 / 36`
-  - `public-repair-1`: `14 / 36`
-  - `retry-once-no-verify`: `19 / 36`
-  - `repair-loop-verify-only`: `25 / 36`
-- Two-repair robustness on `core-current`:
-  - `baseline`: `137 / 156`
-  - `public-repair-2`: `140 / 156`
-  - `retry-twice-no-verify`: `150 / 156`
-  - `repair-loop-verify-only-2`: `156 / 156`
-- False-positive gauntlet: `270 / 270` passes (`80 / 80` local known-good, `190 / 190` external replay)
+- **Deterministic verifier & contract effectiveness (`fuzz-effectiveness-v5`, `just bench-fuzz-effectiveness`):** 30 non-heuristic-cheating cases (9 mutations, 11 clean controls, 10 abstention/open-domain observations) covering nullable/union seed non-starvation, closed-domain bugs vs controls, non-boolean array-like oracle-phase separation, reviewed-contract differential & round-trip catches vs controls, unsupported-collaborator abstention, and explicit `court-jester-properties` directives. Archived manifests remain intact at `bench/fuzz_effectiveness_cases_v{2,3,4}.json`.
+- **Reviewed-contract & replay lifecycle (`just contract-smoke`, `just repair-check`, `just onboarding-check`):** End-to-end deterministic contract init/approval/differential/constructor/replay verification on `baseconv`, deterministic verify -> replay -> regression-export verification across Python and TypeScript, and fresh-project onboarding checks.
+- **Heuristic-free realistic utility benchmark (`realistic-repair-v1`, `just bench-realistic-dry-run`):** 8 non-trivial Python and TypeScript utility modules (65–105 LOC each, zero retired name-heuristic cues) spanning runtime/boundary defects, closed-domain/contract/differential regressions, known-good precision controls, and authoritative test + mutation sensitivity.
+- **Advisory test-quality classification (`just test-quality-corpus`):** 10 Python/TypeScript runtime cases plus 12 fault-injected validation cases checking `killed`, `survived`, `invalid`, `blocked`, `no_coverage`, and coupling evidence without synthetic scores.
+- **Whole-library repair counterevidence ([2026-10-19 campaign](docs/research/heldout-library-campaign-2026-10-19.md)):** On three complete Python distributions (`inflection`, `roman`, `shortuuid`), Court Jester + reviewed contracts finished `2/3` compatible vs `3/3` for public-test repair (`Hypothesis` `3/3` with `4/6` inconclusive timeouts; `No verifier` `2/3`; `Atheris` `2/3`). This measured **no repair advantage over the public-test control** and governs our conservative positioning of optional search backends.
+- **Archived heuristic-era micro-fixture results (`core-current`, `suite_kind: legacy_heuristic_era`):** The earlier April 2026 causal-control numbers (`230/234` vs `208/234` one-repair, `156/156` vs `137/156` two-repair, `270/270` false-positive controls) were measured on 39 tiny 2–66 LOC (median 8 LOC) fixtures whose semantics overlapped now-retired name-triggered heuristics. Those manifests and artifacts remain preserved in [`docs/benchmark-2026-04-20.md`](docs/benchmark-2026-04-20.md) for reproducibility, but are retired from headline capability claims.
 
 More detail:
 
-- [docs/benchmark-2026-04-20.md](docs/benchmark-2026-04-20.md)
-- [docs/benchmark-2026-04-18.md](docs/benchmark-2026-04-18.md)
 - [docs/benchmark-methodology.md](docs/benchmark-methodology.md)
-- [docs/benchmark-2026-04-10.md](docs/benchmark-2026-04-10.md)
-- [docs/swebench-lite-plan.md](docs/swebench-lite-plan.md)
+- [docs/research/heldout-library-campaign-2026-10-19.md](docs/research/heldout-library-campaign-2026-10-19.md)
+- [docs/research/ten-bets-implementation-2026-10-19.md](docs/research/ten-bets-implementation-2026-10-19.md)
+- [docs/improvement-plan-2026-12.md](docs/improvement-plan-2026-12.md)
+- [docs/benchmark-2026-04-20.md](docs/benchmark-2026-04-20.md) *(archived heuristic-era `core-current`)*
 - [docs/court-jester-overview.md](docs/court-jester-overview.md)
 
 ## Development
@@ -398,9 +430,15 @@ just build
 just test
 just smoke
 just smoke-sample
+just verify-sample
+just contract-smoke
+just bench-test
+just bench-refreshed
 just fmt
 just bench-dry-run
 ```
+
+`just verify-sample` and `just smoke-sample` both target the bundled closed-domain sample fixture (`bench/repos/mini_py_literal_domain_service/status.py`, expected `verdict: fail`).
 
 More repo and benchmark detail:
 

@@ -30,6 +30,7 @@ const USAGE: &str = "\
 court-jester — code verification CLI for Python and TypeScript
 
   court-jester verify   [OPTIONS]   Verify a file and print a JSON report
+  court-jester contract init|run [OPTIONS] Review and execute an explicit callable contract
   court-jester ci       [OPTIONS]   Verify changed files for PR/CI workflows
   court-jester analyze  [OPTIONS]   Run tree-sitter analysis
   court-jester lint     [OPTIONS]   Run Ruff or Biome
@@ -74,6 +75,11 @@ VERIFY OPTIONS:
   --harness-args-json <JSON> Ordered literal/project_path argument array
   --native-fuzz-engine <E>   off | auto | atheris | jazzer (default off)
   --native-fuzz-runs <N>     Coverage-guided engine iteration cap (default 1000)
+  --contract-file <PATH>     Reviewed schema-v1 contract (same oracle across engines)
+  --engine <NAME>            deterministic | hypothesis | atheris (contract default deterministic)
+  --seed <N>                 Reproducible contract search seed (default 1)
+  --max-calls <N>            Contract case budget including shrinking (default 1000)
+  --replay-json <JSON>       Deterministic {path,args} witness replay against current source
   --llm-plateau-command <P> Executable implementing the JSON seed-proposal protocol
 
 CI OPTIONS:
@@ -97,6 +103,7 @@ DOCTOR OPTIONS:
   --memory-mb <N>           Memory cap MB (smoke default 128; entrypoint default 512)
   --show-config             Inspect settings without running readiness probes
   --probe-entrypoint        Opt in to running one selected test entrypoint against --file
+  --require-capability <C>   Require hypothesis | atheris | jazzer | ruff | biome (repeatable)
 
 EXECUTE OPTIONS:
   --timeout-seconds <F>      Sandbox timeout (default 10)
@@ -126,6 +133,9 @@ ENVIRONMENT:
 
 EXAMPLES:
   court-jester verify --file src/profile.py --language python
+  court-jester contract init --file library.py --language python --contract-file reviewed.json
+  court-jester contract run --file library.py --language python --contract-file reviewed.json \\
+      --engine hypothesis --base-file upstream/library.py --base-project-dir upstream
   court-jester verify --file src/semver.ts --language typescript \\
       --test-file tests/semver.test.ts --output-dir .court-jester/reports
   court-jester ci --base origin/main --gate complexity,portability --report github
@@ -148,6 +158,19 @@ pub(super) async fn run() -> ExitCode {
         "-V" | "--version" => {
             println!("court-jester {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
+        }
+        "contract" => {
+            let Some(action) = args.get(1).filter(|s| matches!(s.as_str(), "init" | "run")) else {
+                eprintln!("error: contract requires init or run");
+                return ExitCode::from(2);
+            };
+            match run_contract_command(action, &args[2..]).await {
+                Ok(code) => ExitCode::from(code),
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::from(2)
+                }
+            }
         }
         "doctor" | "verify" | "ci" | "analyze" | "lint" | "execute" | "replay" => {
             match run_subcommand(&args[0], &args[1..]).await {
@@ -175,6 +198,71 @@ fn exit_for_verdict(verdict: &VerificationVerdict) {
     if code != 0 {
         std::process::exit(code);
     }
+}
+
+async fn run_contract_command(action: &str, rest: &[String]) -> Result<u8, String> {
+    let args = config::apply("contract", rest, parse_flags(rest)?)?;
+    validate_runtime_flags("contract", &args)?;
+    if args.show_config {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&config::selected_settings("contract", &args))
+                .map_err(|e| e.to_string())?
+        );
+        return Ok(0);
+    }
+    let file = require_file(&args)?;
+    let language = require_language(&args)?;
+    let contract_file = args
+        .contract_file
+        .as_deref()
+        .ok_or("--contract-file is required")?;
+    let context = resolve_cli_context(&args, language, file)?;
+    let project = context.workspace_root.to_string_lossy();
+    let limits = court_jester::types::SandboxOptions {
+        timeout_seconds: args.timeout_seconds.unwrap_or(30.0),
+        memory_mb: args.verification_memory_mb(),
+        runtime_profile: args.runtime_profile,
+        network_policy: args.network,
+        harness_args: &[],
+        docker_image: if args.runtime_profile == RuntimeProfile::Isolated {
+            Some(
+                args.python_docker_image
+                    .as_deref()
+                    .unwrap_or(DEFAULT_PYTHON_DOCKER_IMAGE),
+            )
+        } else {
+            None
+        },
+        project_dir: Some(&project),
+        source_file: Some(file),
+        instrumentation_target: None,
+        instrumented_source: None,
+    };
+    let result = if action == "init" {
+        tools::contracts::init_contract(file, contract_file, &language, &context, limits).await?
+    } else {
+        tools::contracts::run_contract(
+            file,
+            contract_file,
+            &language,
+            &context,
+            limits,
+            args.base_file.as_deref(),
+            args.base_project_dir.as_deref(),
+            &args.contract_options(),
+        )
+        .await?
+    };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?
+    );
+    Ok(match result["verdict"].as_str() {
+        Some("pass") => 0,
+        Some("fail") => 1,
+        _ => 3,
+    })
 }
 
 async fn run_subcommand(cmd: &str, rest: &[String]) -> Result<(), String> {
@@ -470,7 +558,18 @@ async fn run_subcommand(cmd: &str, rest: &[String]) -> Result<(), String> {
                 VerifyNativeFuzzEnv::install(args.native_fuzz_engine, args.native_fuzz_runs);
             let _verify_llm_plateau_env =
                 VerifyLlmPlateauEnv::install(args.llm_plateau_command.as_deref());
-            let report = tools::verify::verify(&code, &language, opts).await;
+            let report = if let Some(contract_file) = args.contract_file.as_deref() {
+                tools::verify::verify_with_contract(
+                    &code,
+                    &language,
+                    opts,
+                    contract_file,
+                    &args.contract_options(),
+                )
+                .await
+            } else {
+                tools::verify::verify(&code, &language, opts).await
+            };
             match args.summary_format {
                 SummaryFormat::Json => {
                     let json = serde_json::to_string_pretty(&tools::verify::report_json_value(
@@ -946,6 +1045,7 @@ mod tests {
             changed_files: 0,
             checked_files: 0,
             skipped_files: Vec::new(),
+            selection: Default::default(),
             files: Vec::new(),
             test_quality: Some(CiTestQualitySummary {
                 max_mutants: 9,

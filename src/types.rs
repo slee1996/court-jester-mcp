@@ -266,6 +266,7 @@ pub enum HarnessKind {
 #[serde(rename_all = "snake_case")]
 pub enum HarnessRuntime {
     Python,
+    Pytest,
     NodeScript,
     TsxScript,
     BunScript,
@@ -280,6 +281,7 @@ pub enum HarnessRuntime {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TestAdapter {
+    Pytest,
     NodeTap,
     BunJunit,
     VitestJson,
@@ -1475,11 +1477,30 @@ pub struct ToolProvenance {
     pub version: String,
 }
 
+impl ToolProvenance {
+    pub fn current() -> Self {
+        Self {
+            name: env!("CARGO_PKG_NAME").to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.name.is_empty() && self.version.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CandidateProvenance {
     pub content_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_bytes: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_dirty: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1569,6 +1590,10 @@ pub struct DoctorReport {
 pub struct RepairSummary {
     pub schema_version: u32,
     #[serde(default)]
+    pub behavioral_checking: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract: Option<serde_json::Value>,
+    #[serde(default)]
     pub tool: ToolProvenance,
     #[serde(default)]
     pub candidate: CandidateProvenance,
@@ -1580,6 +1605,8 @@ pub struct RepairSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary_finding: Option<VerificationFinding>,
     pub findings: Vec<VerificationFinding>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub findings_omitted: usize,
     pub coverage: CoverageSummary,
     #[serde(default)]
     pub diagnostics: Vec<FailureDiagnostic>,
@@ -1598,6 +1625,8 @@ pub enum ReplayOutcome {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReplayReport {
     pub schema_version: u32,
+    #[serde(default, skip_serializing_if = "ToolProvenance::is_empty")]
+    pub tool: ToolProvenance,
     pub finding_id: String,
     pub outcome: ReplayOutcome,
     /// Positive completion of the recorded check, not merely absence of the old failure.

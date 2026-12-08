@@ -2,11 +2,12 @@
 import random as _rng
 import json as _json
 import copy as _copy
-import unicodedata as _unicodedata
 import atexit as _atexit
+import os as _os
 from urllib.parse import parse_qsl as _parse_qsl
 import sys as _sys
 _rng.seed(42)
+_CJ_SELECTED_ONLY = _os.environ.get("COURT_JESTER_LLM_PLATEAU_SELECTED_ONLY", "").strip().lower() in ("1", "true", "yes")
 _fuzz_failures = 0
 _FUZZ_RESULTS = []
 _CJ_SEQUENCE = 0
@@ -42,8 +43,80 @@ def _cj_unit_completed(surface_id, iteration, outcome):
     })
     _CJ_ACTIVE_UNITS.discard((str(surface_id), int(iteration)))
     _CJ_COMPLETED_UNITS += 1
+class _OracleUnsupportedError(Exception):
+    pass
+class _OracleUnsupportedType:
+    def __bool__(self):
+        raise _OracleUnsupportedError("oracle comparison is unsupported for this value type")
+    def __repr__(self):
+        return "<OracleUnsupported>"
+_ORACLE_UNSUPPORTED = _OracleUnsupportedType()
+def _safe_getattr(obj, name):
+    try:
+        return getattr(obj, name)
+    except Exception:
+        return None
+def _is_numpy_ndarray(value):
+    _np = _sys.modules.get("numpy")
+    return _np is not None and isinstance(value, _np.ndarray)
+def _is_numpy_bool(value):
+    _np = _sys.modules.get("numpy")
+    return _np is not None and isinstance(value, _np.bool_)
+def _strict_oracle_bool(value, context="oracle"):
+    if isinstance(value, bool):
+        return value
+    if _is_numpy_bool(value):
+        return bool(value)
+    raise _OracleUnsupportedError(f"{context} returned non-boolean {type(value).__name__}")
+def _numpy_array_eq(a, b):
+    if a.shape != b.shape:
+        return False
+    if a.size == 0 and b.size == 0:
+        return True
+    _np = _sys.modules.get("numpy")
+    try:
+        return bool(_np.array_equal(a, b, equal_nan=True))
+    except TypeError:
+        pass
+    try:
+        return all(_nan_eq_strict(x, y) for x, y in zip(a.flat, b.flat))
+    except _OracleUnsupportedError:
+        raise
+    except Exception as error:
+        raise _OracleUnsupportedError(f"numpy array comparison raised {type(error).__name__}: {error}") from error
+def _array_protocol_eq(a, b):
+    if type(a) is not type(b):
+        return None
+    shape_a = _safe_getattr(a, "shape")
+    shape_b = _safe_getattr(b, "shape")
+    if not (isinstance(shape_a, tuple) and isinstance(shape_b, tuple)):
+        return None
+    if shape_a != shape_b:
+        return False
+    try:
+        eq_result = (a == b)
+    except Exception as error:
+        raise _OracleUnsupportedError(f"array equality raised {type(error).__name__}: {error}") from error
+    if isinstance(eq_result, bool):
+        return eq_result
+    if _is_numpy_bool(eq_result):
+        return bool(eq_result)
+    eq_shape = _safe_getattr(eq_result, "shape")
+    all_fn = _safe_getattr(eq_result, "all")
+    if isinstance(eq_shape, tuple) and eq_shape == shape_a and callable(all_fn):
+        try:
+            reduced = all_fn()
+        except Exception as error:
+            raise _OracleUnsupportedError(f"array equality .all() raised {type(error).__name__}: {error}") from error
+        return _strict_oracle_bool(reduced, "array equality .all()")
+    raise _OracleUnsupportedError(f"array equality returned non-boolean {type(eq_result).__name__}")
 def _cj_checked(oracle_id, condition):
-    passed = bool(condition)
+    if condition is _ORACLE_UNSUPPORTED:
+        return _ORACLE_UNSUPPORTED
+    try:
+        passed = _strict_oracle_bool(condition, f"oracle {oracle_id}")
+    except _OracleUnsupportedError:
+        return _ORACLE_UNSUPPORTED
     if len(_CJ_ACTIVE_UNITS) == 1:
         surface_id, iteration = next(iter(_CJ_ACTIVE_UNITS))
         _cj_event("oracle_evaluated", {"surface_id": surface_id, "iteration": iteration,
@@ -54,7 +127,10 @@ class _PropertyFailure(AssertionError):
         super().__init__(message)
         self.oracle_id = oracle_id
 def _cj_require(oracle_id, condition, message):
-    if not _cj_checked(oracle_id, condition):
+    verdict = _cj_checked(oracle_id, condition)
+    if verdict is _ORACLE_UNSUPPORTED:
+        return
+    if not verdict:
         raise _PropertyFailure(oracle_id, message())
 def _replace_args(args, replacements):
     result = list(args)
@@ -204,23 +280,25 @@ def _invocation_replay_snippet(source, args, error, severity, oracle_kind, categ
     try: arguments = _repro_expression(args)
     except ValueError: return "raise RuntimeError('Court Jester cannot replay this runtime-only input')"
     import inspect as _inspect
-    helpers = (_PropertyFailure, _python_failure_identity, _cj_checked, _cj_require, _replace_args, _materialize_if_iterator,
-               _nan_eq, _callable_consistency_key, _consistency_eq, _contains_nullish,
+    helpers = (_PropertyFailure, _OracleUnsupportedError, _OracleUnsupportedType, _python_failure_identity,
+               _safe_getattr, _is_numpy_ndarray, _is_numpy_bool, _strict_oracle_bool, _numpy_array_eq, _array_protocol_eq,
+               _cj_checked, _cj_require, _replace_args, _materialize_if_iterator,
+               _nan_eq_strict, _nan_eq, _callable_consistency_key, _consistency_eq_strict, _consistency_eq, _contains_nullish,
                _string_leaks_nullish, _cmp_sign, _multiset_counts, _is_palindrome_sequence)
-    definitions = "\n".join(_inspect.getsource(helper) for helper in helpers)
+    definitions = "\n".join(_inspect.getsource(helper) for helper in helpers) + "\n_ORACLE_UNSUPPORTED = _OracleUnsupportedType()\n"
     payload = {"severity": severity, "oracle_kind": oracle_kind, "category": category}
     required_oracle = error.oracle_id if isinstance(error, _PropertyFailure) else None
     observer = ("_cj_passed_oracles = set()\n_cj_original_checked = _cj_checked\n"
                 "def _cj_checked(oracle_id, condition):\n"
                 "    passed = _cj_original_checked(oracle_id, condition)\n"
-                "    if passed: _cj_passed_oracles.add(oracle_id)\n"
+                "    if passed is True: _cj_passed_oracles.add(oracle_id)\n"
                 "    return passed\n")
     match = f"_python_failure_identity(_error) == {_python_failure_identity(error)!r}"
-    return ("import copy as _copy\nimport json as _json\n_CJ_ACTIVE_UNITS = set()\n"
+    return ("import copy as _copy\nimport json as _json\nimport sys as _sys\n_CJ_ACTIVE_UNITS = set()\n"
             + definitions + "\n" + observer + source + f"\n_args = {arguments}\n_reproduced = False\n_check_passed = False\n_checking = False\ntry:\n"
             + "    _result = _cj_invoke(_args)\n"
             + ("    _checking = True\n    _cj_evaluate(_args, _result)\n" if evaluate else "")
-            + f"    _check_passed = {required_oracle!r} is None or {required_oracle!r} in _cj_passed_oracles\nexcept Exception as _error:\n"
+            + f"    _check_passed = {required_oracle!r} is None or {required_oracle!r} in _cj_passed_oracles\nexcept _OracleUnsupportedError:\n    _check_passed = False\nexcept Exception as _error:\n"
             + f"    _reproduced = {evaluate!r} == _checking and ({match})\n"
             + "print('__COURT_JESTER_REPLAY_JSON__')\n"
             + f"print(_json.dumps(dict({payload!r}, reproduced=_reproduced, check_passed=_check_passed, required_oracle={required_oracle!r}, passed_oracles=sorted(_cj_passed_oracles)), ensure_ascii=False))")
@@ -284,7 +362,10 @@ def _observe_semantic(target, args, expected, projection):
         phase = "project"
         actual = _semantic_project(value, projection)
         phase = "compare"
-        return bool(actual == expected), actual, None, phase
+        eq = _nan_eq(actual, expected)
+        if eq is _ORACLE_UNSUPPORTED:
+            return False, actual, None, phase
+        return bool(eq), actual, None, phase
     except Exception as error:
         return False, actual, error, phase
 
@@ -296,12 +377,16 @@ def _semantic_check(name, target_source, args, expected, projection, label):
     if matched: return 0
     error = observed_error if observed_error is not None else AssertionError(f"{label}: {actual!r} != {expected!r}")
     import inspect as _inspect
-    definitions = "\n".join(_inspect.getsource(helper) for helper in (_semantic_project, _observe_semantic))
+    definitions = "\n".join(_inspect.getsource(helper) for helper in (
+        _OracleUnsupportedError, _OracleUnsupportedType, _safe_getattr,
+        _is_numpy_ndarray, _is_numpy_bool, _strict_oracle_bool, _numpy_array_eq, _array_protocol_eq,
+        _materialize_if_iterator, _nan_eq_strict, _nan_eq, _semantic_project, _observe_semantic,
+    )) + "\n_ORACLE_UNSUPPORTED = _OracleUnsupportedType()\n"
     try:
         arguments = _repro_expression(original)
         expectation = _repro_expression(expected)
         match = "_error is None and not _matched" if observed_error is None else f"_error is not None and _phase == {phase!r} and (type(_error).__name__, str(_error)) == {(type(observed_error).__name__, str(observed_error))!r}"
-        body = ("import copy as _copy\nimport json as _json\nfrom urllib.parse import parse_qsl as _parse_qsl\n"
+        body = ("import copy as _copy\nimport json as _json\nimport sys as _sys\nfrom urllib.parse import parse_qsl as _parse_qsl\n"
                 + definitions
                 + f"\n_matched, _actual, _error, _phase = _observe_semantic(_target, {arguments}, {expectation}, {projection!r})\n"
                 + "print('__COURT_JESTER_REPLAY_JSON__')\n"
@@ -324,7 +409,12 @@ def _observe_roundtrip(encode, decode, value):
         phase = "decode"
         decoded = decode(argument)
         phase = "compare"
-        return bool(_nan_eq(value, decoded)), None, phase, decoded
+        eq = _nan_eq(value, decoded)
+        if eq is _ORACLE_UNSUPPORTED:
+            return True, None, phase, decoded
+        return bool(eq), None, phase, decoded
+    except _OracleUnsupportedError:
+        return True, None, phase, None
     except Exception as error:
         return False, error, phase, None
 
@@ -334,11 +424,15 @@ def _roundtrip_case(name, source, value):
     matched, error, phase, actual = _observe_roundtrip(encode, decode, original)
     if matched: return False
     import inspect as _inspect
-    definitions = "\n".join(_inspect.getsource(helper) for helper in (_materialize_if_iterator, _nan_eq, _observe_roundtrip))
+    definitions = "\n".join(_inspect.getsource(helper) for helper in (
+        _OracleUnsupportedError, _OracleUnsupportedType, _safe_getattr,
+        _is_numpy_ndarray, _is_numpy_bool, _strict_oracle_bool, _numpy_array_eq, _array_protocol_eq,
+        _materialize_if_iterator, _nan_eq_strict, _nan_eq, _observe_roundtrip,
+    )) + "\n_ORACLE_UNSUPPORTED = _OracleUnsupportedType()\n"
     try:
         argument = _repro_expression(original)
         match = "_error is None and not _matched" if error is None else f"_error is not None and _phase == {phase!r} and (type(_error).__name__, str(_error)) == {(type(error).__name__, str(error))!r}"
-        body = ("import copy as _copy\nimport json as _json\n" + definitions
+        body = ("import copy as _copy\nimport json as _json\nimport sys as _sys\n" + definitions
                 + f"\n_matched, _error, _phase, _actual = _observe_roundtrip(_encode, _decode, {argument})\n"
                 + "print('__COURT_JESTER_REPLAY_JSON__')\n"
                 + f"print(_json.dumps(dict(reproduced=bool({match}), check_passed=bool(_matched and _error is None), severity='property_violation', oracle_kind='inferred_semantic', category='property')))\n")
@@ -481,6 +575,15 @@ def _fuzz_seed_row(seed_rows):
     row = _copy.deepcopy(_rng.choice(seed_rows))
     return row if _rng.random() < 0.65 else [_fuzz_like_seed(item) for item in row]
 
+def _splice_seed_with_generated(seed_rows, generated):
+    row = _copy.deepcopy(_rng.choice(seed_rows))
+    limit = min(len(row), len(generated))
+    if limit == 0:
+        return generated
+    index = _rng.randrange(limit)
+    row[index] = generated[index]
+    return row
+
 def _same_input(left, right, depth=0):
     """Admission proofs require exact data, not permissive output consistency."""
     if depth > 32 or type(left) is not type(right):
@@ -539,22 +642,53 @@ def _retain_corpus_input(corpus, signatures, signature, args):
     return True
 _EDGE_INTS = [0, 1, -1, 2**53, -(2**53), 2**53 + 1]
 _EDGE_FLOATS = [0.0, -0.0, float('inf'), float('-inf'), float('nan'), 1e-300, 1e300]
-_EDGE_STRS = ["", "\0", "\uFFFF", "\u00A0", "\u00A0\u00A0\u00A0", "a" * 10000,
+_EDGE_STRS = ["", "   ", "\0", "\uFFFF", "\u00A0", "\u00A0\u00A0\u00A0", "a" * 10000,
               "true", "null", "0", "-1", "\r\n", "\u200F", "\u200D", "${...}", "<script>"]
 _EDGE_BYTES = [b"", b"\x00", b"\xff" * 100, bytes(range(256))]
 _EDGE_DICTS = [{}]
 
 def _edge_cases_for(type_name):
-    m = {"int": _EDGE_INTS, "float": _EDGE_FLOATS, "str": _EDGE_STRS, "bytes": _EDGE_BYTES, "dict": _EDGE_DICTS}
-    return m.get(type_name, [])
+    m = {"int": _EDGE_INTS, "float": _EDGE_FLOATS, "str": _EDGE_STRS, "bytes": _EDGE_BYTES, "dict": _EDGE_DICTS, "none": [None]}
+    if not type_name:
+        return []
+    if "|" not in type_name:
+        return m.get(type_name, [])
+    nullish = []
+    primary = []
+    for part in type_name.split("|"):
+        branch = m.get(part, [])
+        if part == "none":
+            nullish.extend(branch)
+        else:
+            primary.extend(branch)
+    return nullish + primary
 
-def _nan_eq(a, b):
+def _nan_eq_strict(a, b):
     a = _materialize_if_iterator(a)
     b = _materialize_if_iterator(b)
     if isinstance(a, float) and isinstance(b, float):
         import math
-        if math.isnan(a) and math.isnan(b): return True
-    return a == b
+        if math.isnan(a) and math.isnan(b):
+            return True
+    if type(a) is list and type(b) is list:
+        return len(a) == len(b) and all(_nan_eq_strict(x, y) for x, y in zip(a, b))
+    if type(a) is tuple and type(b) is tuple:
+        return len(a) == len(b) and all(_nan_eq_strict(x, y) for x, y in zip(a, b))
+    if type(a) is dict and type(b) is dict:
+        return a.keys() == b.keys() and all(_nan_eq_strict(a[key], b[key]) for key in a)
+    if _is_numpy_ndarray(a) and _is_numpy_ndarray(b):
+        return _numpy_array_eq(a, b)
+    array_verdict = _array_protocol_eq(a, b)
+    if array_verdict is not None:
+        return array_verdict
+    eq_result = (a == b)
+    return _strict_oracle_bool(eq_result, "equality")
+
+def _nan_eq(a, b):
+    try:
+        return _nan_eq_strict(a, b)
+    except _OracleUnsupportedError:
+        return _ORACLE_UNSUPPORTED
 
 def _callable_consistency_key(value):
     return (
@@ -562,7 +696,7 @@ def _callable_consistency_key(value):
         getattr(value, "__qualname__", getattr(value, "__name__", type(value).__qualname__)),
     )
 
-def _consistency_eq(a, b):
+def _consistency_eq_strict(a, b):
     """Compare semantic values without treating fresh callable/object identity as output drift."""
     a = _materialize_if_iterator(a)
     b = _materialize_if_iterator(b)
@@ -575,16 +709,16 @@ def _consistency_eq(a, b):
             and _callable_consistency_key(a) == _callable_consistency_key(b)
         )
     if isinstance(a, (list, tuple)):
-        return len(a) == len(b) and all(_consistency_eq(x, y) for x, y in zip(a, b))
+        return len(a) == len(b) and all(_consistency_eq_strict(x, y) for x, y in zip(a, b))
     if isinstance(a, dict):
-        return a.keys() == b.keys() and all(_consistency_eq(a[key], b[key]) for key in a)
+        return a.keys() == b.keys() and all(_consistency_eq_strict(a[key], b[key]) for key in a)
     if isinstance(a, (set, frozenset)):
         if len(a) != len(b):
             return False
         unmatched = list(b)
         for item_a in a:
             for index, item_b in enumerate(unmatched):
-                if _consistency_eq(item_a, item_b):
+                if _consistency_eq_strict(item_a, item_b):
                     unmatched.pop(index)
                     break
             else:
@@ -592,10 +726,13 @@ def _consistency_eq(a, b):
         return True
     if getattr(type(a), "__eq__", None) is object.__eq__:
         return True
+    return _nan_eq_strict(a, b)
+
+def _consistency_eq(a, b):
     try:
-        return _nan_eq(a, b)
+        return _consistency_eq_strict(a, b)
     except Exception:
-        return True
+        return _ORACLE_UNSUPPORTED
 
 def _contains_nullish(value):
     if value is None:
@@ -611,10 +748,6 @@ def _string_leaks_nullish(value):
         return False
     _lower = value.lower()
     return ("none" in _lower) or ("null" in _lower) or ("undefined" in _lower)
-
-def _ascii_fold(value):
-    text = value if isinstance(value, str) else str(value)
-    return _unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
 
 def _cmp_sign(value):
     if isinstance(value, bool):

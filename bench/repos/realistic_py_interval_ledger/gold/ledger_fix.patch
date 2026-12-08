@@ -1,0 +1,30 @@
+--- a/ledger.py
++++ b/ledger.py
+@@ -3,7 +3,7 @@
+ from typing import Literal
+ 
+ _GRANULARITY_ORDER: tuple[str, ...] = ("sec", "min", "hour", "day")
+-_GRANULARITY_SUFFIXES: tuple[str, ...] = ("s", "m", "h")
++_GRANULARITY_SUFFIXES: tuple[str, ...] = ("s", "m", "h", "d")
+ 
+ 
+ def normalize_intervals(intervals: list[list[int]]) -> list[list[int]]:
+@@ -71,9 +71,16 @@
+     floor: int,
+     ceiling: int,
+ ) -> float:
++    if ceiling <= floor:
++        return 0.0
+     normalized = normalize_intervals(intervals)
+-    covered = sum(end - start for start, end in normalized)
+-    return covered / (ceiling - floor)
++    covered = 0
++    for start, end in normalized:
++        if end <= floor or start >= ceiling:
++            continue
++        covered += min(end, ceiling) - max(start, floor)
++    ratio = covered / (ceiling - floor)
++    return min(1.0, max(0.0, ratio))
+ 
+ 
+ def format_window_tag(

@@ -1,34 +1,26 @@
 # Proof Points
 
-These are the strongest concrete repo-shaped wins to reference when explaining why Court Jester is worth wiring into an agent loop or CI job.
+These are concrete, verifiable behaviors to reference when explaining what Court Jester does well today — without inflating micro-fixture scores into general repair superiority claims.
 
-## Real Finds
+## Real Repo Finds
 
 - `correlation.ts`
-  - Court Jester found a crash-a-request denial-of-service path triggered by a CRLF-injected `X-Correlation-Id` header.
-  - This shipped code had no covering test and no useful lint signal.
-
+  - Found a crash-a-request denial-of-service path triggered by a CRLF-injected `X-Correlation-Id` header in shipped code with no covering test or lint signal.
 - `authz/check.ts:buildCacheKey`
-  - Court Jester found a nil-deref under malformed `CheckAccessParams`.
-  - This was reached through factory-to-nested fuzzing rather than a direct top-level helper call.
-
+  - Found a nil-deref under malformed `CheckAccessParams` reached through factory-to-nested execution rather than a direct top-level call.
 - Complexity hotspots
-  - `edge-router:fetch` measured cognitive complexity `35`
-  - `projected-prices:syncProjectedPricesForTenant` measured cognitive complexity `43`
-  - These were real maintainability hotspots that normal style linting did not surface clearly.
+  - Surfaced cognitive complexity hotspots (`edge-router:fetch` at `35`, `projected-prices:syncProjectedPricesForTenant` at `43`) that style linting missed.
+- Strict Node portability separation
+  - Split strict Node ESM portability warnings from behavioral execution so repo-native behavior checks stay clear of false behavioral failures.
 
-- Repeated Node portability issues
-  - Multiple files tripped strict Node ESM portability failures that only became obvious once portability was split from execute behavior.
+## Honest, Auditable Evidence
 
-## Auditable Green
+- **Auditable green vs silent skips:** Every `pass` is backed by explicit per-surface coverage counts; unsupported collaborators, open-domain crashes, zero-test collection errors, and missing runners abstain explicitly (`verdict: inconclusive`, exit `3`) with typed diagnostics rather than silently passing.
+- **Closed-domain & reviewed-contract witnesses:** Admitted closed-domain inputs, explicit `court-jester-properties` directives, and reviewed Python contracts (`contract init|run`, `verify --contract-file`) produce deterministic, replayable counterexamples and CLI-backed regression bundles.
+- **No hidden name-heuristic cheating:** Domain-specific function-name heuristics are retired; current deterministic verification evidence lives in `fuzz-effectiveness-v5` (30 cases), `scripts/smoke_contracts.py`, `realistic-repair-v1` (8 non-trivial 65–105 LOC modules), and `bench.test_quality_corpus`.
 
-- Security-boundary files including `hmac`, `bearer-secret`, `clerk-webhook`, and search normalization paths survived roughly `575` fuzz executions with zero crashes.
-- The important part is not just that they stayed green. The `coverage` stage made that green auditable by showing what was actually fuzzed, skipped, or blocked.
+## Honest Limits
 
-## Why These Matter
-
-- The value case is not only “Court Jester found a bug.”
-- The stronger claim is:
-  - it can find real hidden defects
-  - it can explain what it actually exercised
-  - and it can produce defensible green results instead of silent skip-driven green
+- In the October 19 whole-library campaign ([`docs/research/heldout-library-campaign-2026-10-19.md`](research/heldout-library-campaign-2026-10-19.md)), Court Jester + reviewed contracts did **not** outperform its public-test control (`2/3` vs `3/3`).
+- Archived April 2026 `core-current` scores (`230/234` vs `208/234`) reflected tiny 2–66 LOC fixtures that overlapped now-retired name heuristics and are no longer cited as current default capability.
+- Court Jester is a fast local adversarial verifier and replay/contract tool for agent loops and CI — not a replacement for authoritative project test suites.

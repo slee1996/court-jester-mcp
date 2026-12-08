@@ -1,0 +1,62 @@
+--- a/throttle.ts
++++ b/throttle.ts
+@@ -26,6 +26,7 @@
+   steady: { multiplier: 1.0, code: "STD" },
+   burst: { multiplier: 1.5, code: "BST" },
+   drain: { multiplier: 0.5, code: "DRN" },
++  halted: { multiplier: 0.0, code: "HLT" },
+ };
+ 
+ export function resolveModeRate(
+@@ -42,14 +43,17 @@
+   config: BucketConfig,
+   nowMs: number,
+ ): BucketState {
+-  const safeCapacity = Math.max(0, config.capacity);
+-  const safeRate = Math.max(0, config.refillPerSec);
+-  const elapsedMs = nowMs - state.updatedAtMs;
++  const safeCapacity = Number.isFinite(config.capacity) ? Math.max(0, config.capacity) : 0;
++  const safeRate = Number.isFinite(config.refillPerSec) ? Math.max(0, config.refillPerSec) : 0;
++  const currentTokens = Number.isFinite(state.tokens)
++    ? Math.min(safeCapacity, Math.max(0, state.tokens))
++    : 0;
++  const elapsedMs = Math.max(0, nowMs - state.updatedAtMs);
+   const accrued = (elapsedMs / 1000) * safeRate;
+-  const nextTokens = Math.min(safeCapacity, state.tokens + accrued);
++  const nextTokens = Math.min(safeCapacity, currentTokens + accrued);
+   return {
+     tokens: nextTokens,
+-    updatedAtMs: nowMs,
++    updatedAtMs: Math.max(state.updatedAtMs, nowMs),
+   };
+ }
+ 
+@@ -60,18 +64,24 @@
+   nowMs: number,
+ ): ConsumeOutcome {
+   const refilled = refillBucket(state, config, nowMs);
+-  if (refilled.tokens >= cost) {
++  const requiredCost = Number.isFinite(cost) ? Math.max(0, cost) : Number.POSITIVE_INFINITY;
++  if (refilled.tokens >= requiredCost) {
+     return {
+       allowed: true,
+       retryAfterMs: 0,
+       nextState: {
+-        tokens: refilled.tokens - cost,
++        tokens: refilled.tokens - requiredCost,
+         updatedAtMs: refilled.updatedAtMs,
+       },
+     };
+   }
+-  const deficit = cost - refilled.tokens;
+-  const retryAfterMs = Math.ceil((deficit / config.refillPerSec) * 1000);
++  const deficit = requiredCost - refilled.tokens;
++  const retryAfterMs =
++    Number.isFinite(config.refillPerSec) &&
++    config.refillPerSec > 0 &&
++    Number.isFinite(deficit)
++      ? Math.ceil((deficit / config.refillPerSec) * 1000)
++      : -1;
+   return {
+     allowed: false,
+     retryAfterMs,

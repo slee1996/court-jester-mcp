@@ -225,7 +225,7 @@ pub(super) fn sanitize_report_value(value: &mut serde_json::Value) {
                 if let Some(text) = value.as_str() {
                     let limit = match key.as_str() {
                         "stdout" | "stderr" => Some(MAX_REPORT_OUTPUT_CHARS),
-                        "message" | "actual" | "expected" | "failure" => {
+                        "message" | "actual" | "expected" | "failure" | "input_text" => {
                             Some(MAX_REPORT_MESSAGE_CHARS)
                         }
                         _ => None,
@@ -240,25 +240,54 @@ pub(super) fn sanitize_report_value(value: &mut serde_json::Value) {
     }
 }
 
-pub(super) fn clipped_test_failure(result: &ExecutionResult) -> String {
-    let diagnostic = result
-        .stderr
-        .lines()
-        .filter(|line| {
-            serde_json::from_str::<serde_json::Value>(line)
-                .ok()
-                .and_then(|value| {
-                    value
-                        .get("event")
-                        .and_then(|event| event.as_str())
-                        .map(str::to_owned)
-                })
-                .as_deref()
-                != Some("target_entered")
+const INTERNAL_PROTOCOL_PREFIXES: &[&str] = &[
+    "__COURT_JESTER_EVENT_JSON__",
+    "__COURT_JESTER_CORPUS_JSON__",
+    "__COURT_JESTER_FINDINGS_JSON__",
+    "__COURT_JESTER_NATIVE_FINDING__",
+    "__COURT_JESTER_REPLAY_JSON__",
+];
+
+fn is_internal_protocol_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if INTERNAL_PROTOCOL_PREFIXES
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+    {
+        return true;
+    }
+    let candidate = trimmed.strip_prefix("# ").map(str::trim).unwrap_or(trimmed);
+    if !candidate.starts_with('{') {
+        return false;
+    }
+    serde_json::from_str::<serde_json::Value>(candidate)
+        .ok()
+        .is_some_and(|value| {
+            value.get("event").and_then(serde_json::Value::as_str) == Some("target_entered")
+                && value
+                    .get("surface_id")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some()
         })
+}
+
+/// Strip internal Court Jester protocol markers (e.g. `target_entered` coverage
+/// JSON and harness event sentinels) from human-facing diagnostic text.
+pub(super) fn strip_internal_protocol_lines(text: &str) -> String {
+    text.lines()
+        .filter(|line| !is_internal_protocol_line(line))
         .collect::<Vec<_>>()
-        .join("\n");
-    sanitize_report_text(diagnostic.trim())
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+pub(super) fn clipped_test_failure(result: &ExecutionResult) -> String {
+    let diagnostic = strip_internal_protocol_lines(&result.stderr);
+    sanitize_report_text(&diagnostic)
         .chars()
         .take(1_000)
         .collect()

@@ -1,0 +1,11 @@
+{
+  "binary_sha256": "12a0127f6f9b0bdb9b97ca865a5d37c80dfc6afdbc208f45ace8113ffc252d64",
+  "remote_binary": "/private/tmp/cj-heldout-libraries-final-20261019/court-jester-final-12a0127",
+  "build": "Parent final smoke-passed integrated release build, including pre-existing dirty source; not an unmodified release tag",
+  "worker_ran_repository_build_tests_lint_or_formatter": false,
+  "final_assisted_cells_restarted_from_pristine_faults": 9,
+  "original_binary_independent_baseline_cells_retained": 9,
+  "pilot_assisted_cells_retained": 0,
+  "parent_provided_smoke_evidence": "/tmp/cj-ten-bets-smoke-20261020/engine-smoke-current.json: 19 actual deterministic/Hypothesis/Atheris CLI commands passed",
+  "timing_cohorts": "Original baseline batch and final assisted batch are temporally separated. Final repair cells run at most six concurrently, followed by sequential clean/fault and branch/loop engine controls. End-to-end wall time is measured on a shared host, not a dedicated-core CPU benchmark."
+}

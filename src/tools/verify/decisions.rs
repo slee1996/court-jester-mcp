@@ -1,13 +1,13 @@
 //! Stage evidence, diagnostic precedence, coverage accounting, and final verdicts.
 
+use super::provenance::candidate_provenance;
 use crate::types::{
-    CandidateProvenance, CoverageGate, CoverageSummary, DiagnosticComponent, DiagnosticImpact,
-    DiagnosticsSummary, FailureDiagnostic, FailureDomain, FailureKind, FindingsSummary,
-    OrthogonalOutcome, ProcessTermination, ProcessTerminationKind, ReportSummary, StageStatus,
-    ToolProvenance, VerificationEvidence, VerificationOutcomeMatrix, VerificationReport,
-    VerificationStage, VerificationStrength, VerificationVerdict, REPORT_SCHEMA_VERSION,
+    CoverageGate, CoverageSummary, DiagnosticComponent, DiagnosticImpact, DiagnosticsSummary,
+    FailureDiagnostic, FailureDomain, FailureKind, FindingsSummary, OrthogonalOutcome,
+    ProcessTermination, ProcessTerminationKind, ReportSummary, StageStatus, ToolProvenance,
+    VerificationEvidence, VerificationOutcomeMatrix, VerificationReport, VerificationStage,
+    VerificationStrength, VerificationVerdict, REPORT_SCHEMA_VERSION,
 };
-use sha2::{Digest, Sha256};
 
 fn coverage_has_gap(coverage: &CoverageSummary, gate: CoverageGate) -> bool {
     gate == CoverageGate::ChangedExports && coverage.required > coverage.behaviorally_checked
@@ -64,6 +64,16 @@ pub fn final_verdict(
         || (!evidence.authoritative_test_completed
             && evidence.valid_invocations == 0
             && evidence.evaluated_oracles == 0)
+        || stages.iter().any(|stage| {
+            stage.name == "contract"
+                && stage
+                    .detail
+                    .as_ref()
+                    .and_then(|detail| detail.get("valid_invocations"))
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0)
+                    == 0
+        })
         || stages.iter().any(|stage| {
             !generated_execution_is_superseded(stage, coverage, evidence)
                 && (stage.status == StageStatus::Inconclusive
@@ -352,6 +362,28 @@ fn diagnostic_from_stage(
                 )
             },
         ),
+        "contract" => {
+            // Explicit engine/adapter causes are authoritative. Do not append a
+            // contradictory target failure to a typed infrastructure blocker.
+            if !diagnostics_from_stage_detail(detail).is_empty() {
+                return None;
+            }
+            Some(if stage.status == StageStatus::Failed {
+                simple(
+                    FailureDomain::TargetCode,
+                    FailureKind::ContractViolation,
+                    DiagnosticComponent::Target,
+                    DiagnosticImpact::Gating,
+                )
+            } else {
+                simple(
+                    FailureDomain::VerifierHarness,
+                    FailureKind::HarnessProtocol,
+                    DiagnosticComponent::FuzzHarness,
+                    DiagnosticImpact::Blocking,
+                )
+            })
+        }
         "execute" | "test" => {
             let is_test = stage.name == "test";
             let non_target_blocked = detail_has_non_target_blocker(detail);
@@ -722,9 +754,266 @@ fn orthogonal_outcome(stages: &[VerificationStage], names: &[&str]) -> Orthogona
 fn verification_outcome_matrix(stages: &[VerificationStage]) -> VerificationOutcomeMatrix {
     VerificationOutcomeMatrix {
         static_analysis: orthogonal_outcome(stages, &["parse", "complexity", "lint"]),
-        generated_execution: orthogonal_outcome(stages, &["execute"]),
+        generated_execution: orthogonal_outcome(stages, &["execute", "contract"]),
         authoritative_tests: orthogonal_outcome(stages, &["test"]),
         portability: orthogonal_outcome(stages, &["portability"]),
+    }
+}
+
+fn attach_stage_diagnostic(stage: &mut VerificationStage, diagnostic: &FailureDiagnostic) {
+    let detail = stage.detail.get_or_insert_with(|| serde_json::json!({}));
+    let mut existing = diagnostics_from_stage_detail(Some(detail));
+    let Some(object) = detail.as_object_mut() else {
+        return;
+    };
+    append_unique_diagnostic(&mut existing, diagnostic.clone());
+    let key = if stage.name == "lint" {
+        "failure_diagnostics"
+    } else {
+        "diagnostics"
+    };
+    object.insert(
+        key.into(),
+        serde_json::to_value(&existing).unwrap_or_else(|_| serde_json::json!([])),
+    );
+}
+
+fn unchecked_required_surfaces(stages: &[VerificationStage]) -> Vec<String> {
+    let mut surfaces = Vec::new();
+    for stage in stages.iter().filter(|stage| stage.name == "coverage") {
+        let Some(functions) = stage
+            .detail
+            .as_ref()
+            .and_then(|detail| detail.get("functions"))
+            .and_then(serde_json::Value::as_array)
+        else {
+            continue;
+        };
+        for function in functions {
+            let required = function
+                .get("required")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            if !required {
+                continue;
+            }
+            let status = function
+                .get("status")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown");
+            if matches!(
+                status,
+                "checked_direct"
+                    | "checked_via_factory"
+                    | "checked_via_caller"
+                    | "checked_via_authoritative_test"
+            ) {
+                continue;
+            }
+            let name = function
+                .get("function")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("<unknown>");
+            let line = function
+                .get("line")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            surfaces.push(format!("{name}:{line} [{status}]"));
+        }
+    }
+    surfaces
+}
+
+fn ensure_inconclusive_diagnostics(
+    stages: &mut [VerificationStage],
+    coverage: &CoverageSummary,
+    gate: CoverageGate,
+    evidence: &VerificationEvidence,
+    diagnostics: &mut Vec<FailureDiagnostic>,
+) {
+    if diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.impact == DiagnosticImpact::Blocking)
+    {
+        return;
+    }
+
+    if coverage_has_gap(coverage, gate) {
+        let unchecked = unchecked_required_surfaces(stages);
+        let sample = if unchecked.is_empty() {
+            String::new()
+        } else {
+            let shown = unchecked
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let suffix = if unchecked.len() > 5 {
+                format!(", +{} more", unchecked.len() - 5)
+            } else {
+                String::new()
+            };
+            format!(" ({shown}{suffix})")
+        };
+        let message = format!(
+            "coverage gate unmet: {} of {} required exported surface(s) behaviorally checked{sample}; provide a reviewed contract or authoritative test that enters each surface",
+            coverage.behaviorally_checked, coverage.required
+        );
+        let diagnostic = FailureDiagnostic {
+            domain: FailureDomain::VerifierHarness,
+            kind: FailureKind::ContractViolation,
+            component: DiagnosticComponent::FuzzHarness,
+            impact: DiagnosticImpact::Blocking,
+            message: message.clone(),
+            process: None,
+            limits: None,
+        };
+        if let Some(stage) = stages.iter_mut().find(|stage| stage.name == "coverage") {
+            if stage.status == StageStatus::Passed {
+                stage.status = StageStatus::Inconclusive;
+            }
+            if stage
+                .message
+                .as_deref()
+                .map(str::trim)
+                .is_none_or(str::is_empty)
+            {
+                stage.message = Some(message);
+            }
+            attach_stage_diagnostic(stage, &diagnostic);
+        }
+        append_unique_diagnostic(diagnostics, diagnostic);
+    }
+
+    if let Some(contract_stage) = stages.iter_mut().find(|stage| {
+        stage.name == "contract"
+            && stage
+                .detail
+                .as_ref()
+                .and_then(|detail| detail.get("valid_invocations"))
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+                == 0
+    }) {
+        let message = contract_stage
+            .message
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| {
+                "reviewed contract executed zero valid invocations; verify contract bindings, admitted inputs, and target export names".into()
+            });
+        if contract_stage.status == StageStatus::Passed {
+            contract_stage.status = StageStatus::Inconclusive;
+        }
+        contract_stage.message = Some(message.clone());
+        let diagnostic = FailureDiagnostic {
+            domain: FailureDomain::VerifierHarness,
+            kind: FailureKind::ContractViolation,
+            component: DiagnosticComponent::FuzzHarness,
+            impact: DiagnosticImpact::Blocking,
+            message,
+            process: None,
+            limits: None,
+        };
+        attach_stage_diagnostic(contract_stage, &diagnostic);
+        append_unique_diagnostic(diagnostics, diagnostic);
+    }
+
+    if diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.impact == DiagnosticImpact::Blocking)
+    {
+        return;
+    }
+
+    let zero_behavioral_evidence = !evidence.authoritative_test_completed
+        && evidence.valid_invocations == 0
+        && evidence.evaluated_oracles == 0;
+    let execute_skipped = stages.iter().any(|stage| {
+        !generated_execution_is_superseded(stage, coverage, evidence)
+            && stage.name == "execute"
+            && stage.status == StageStatus::Skipped
+            && !evidence.authoritative_test_completed
+    });
+    if zero_behavioral_evidence || execute_skipped {
+        let skipped_methods = stages
+            .iter()
+            .filter(|stage| stage.name == "coverage")
+            .filter_map(|stage| stage.detail.as_ref()?.get("functions")?.as_array())
+            .flatten()
+            .any(|function| {
+                function.get("status").and_then(serde_json::Value::as_str) == Some("skipped_method")
+            });
+        let guidance = if skipped_methods {
+            "Provide a reviewed constructor/setup recipe and a contract that invokes each method, or supply an authoritative test."
+        } else {
+            "Provide a reviewed contract with admitted inputs and assertions, or supply an authoritative test."
+        };
+        let reason_text = stages
+            .iter()
+            .find(|stage| stage.name == "execute")
+            .and_then(|stage| {
+                stage
+                    .message
+                    .clone()
+                    .filter(|value| !value.trim().is_empty())
+                    .or_else(|| {
+                        stage
+                            .detail
+                            .as_ref()
+                            .and_then(|detail| detail.get("reason"))
+                            .and_then(serde_json::Value::as_str)
+                            .map(|reason| format!("execute stage skipped ({reason})"))
+                    })
+            })
+            .unwrap_or_else(|| {
+                "zero behavioral invocations or oracles completed without an authoritative test"
+                    .into()
+            });
+        let message = format!("{reason_text}; {guidance}");
+        let diagnostic = FailureDiagnostic {
+            domain: FailureDomain::VerifierHarness,
+            kind: FailureKind::ContractViolation,
+            component: DiagnosticComponent::FuzzHarness,
+            impact: DiagnosticImpact::Blocking,
+            message,
+            process: None,
+            limits: None,
+        };
+        if let Some(stage) = stages.iter_mut().find(|stage| stage.name == "execute") {
+            attach_stage_diagnostic(stage, &diagnostic);
+        }
+        append_unique_diagnostic(diagnostics, diagnostic);
+        return;
+    }
+
+    for stage in stages.iter_mut() {
+        if !generated_execution_is_superseded(stage, coverage, evidence)
+            && stage.status == StageStatus::Inconclusive
+        {
+            let message = stage
+                .message
+                .clone()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| {
+                    format!(
+                        "{} stage ended inconclusive without completing behavioral verification",
+                        stage.name
+                    )
+                });
+            let diagnostic = FailureDiagnostic {
+                domain: FailureDomain::VerifierHarness,
+                kind: FailureKind::ContractViolation,
+                component: DiagnosticComponent::FuzzHarness,
+                impact: DiagnosticImpact::Blocking,
+                message,
+                process: None,
+                limits: None,
+            };
+            attach_stage_diagnostic(stage, &diagnostic);
+            append_unique_diagnostic(diagnostics, diagnostic);
+        }
     }
 }
 
@@ -740,9 +1029,18 @@ pub(super) fn build_report(
     annotate_stage_diagnostics(&mut stages, gate);
     let mut summary = compute_report_summary(&stages);
     let evidence = evidence_from_stages(&stages);
-    let diagnostics = diagnostics_from_relevant_stages(&stages, &summary.coverage, &evidence);
-    summary.diagnostics = DiagnosticsSummary::from_diagnostics(&diagnostics);
+    let mut diagnostics = diagnostics_from_relevant_stages(&stages, &summary.coverage, &evidence);
     let (verdict, strength) = final_verdict(&stages, &summary.coverage, gate, &evidence);
+    if verdict == VerificationVerdict::Inconclusive {
+        ensure_inconclusive_diagnostics(
+            &mut stages,
+            &summary.coverage,
+            gate,
+            &evidence,
+            &mut diagnostics,
+        );
+    }
+    summary.diagnostics = DiagnosticsSummary::from_diagnostics(&diagnostics);
     let outcome_matrix = verification_outcome_matrix(&stages);
     stages.push(VerificationStage {
         name: "outcome_matrix".into(),
@@ -755,14 +1053,8 @@ pub(super) fn build_report(
     });
     VerificationReport {
         schema_version: REPORT_SCHEMA_VERSION,
-        tool: ToolProvenance {
-            name: env!("CARGO_PKG_NAME").to_string(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
-        },
-        candidate: CandidateProvenance {
-            content_sha256: format!("{:x}", Sha256::digest(code.as_bytes())),
-            source_file: source_file.map(ToOwned::to_owned),
-        },
+        tool: ToolProvenance::current(),
+        candidate: candidate_provenance(code, source_file),
         stages,
         verdict,
         strength,
@@ -788,7 +1080,7 @@ fn evidence_from_stages(stages: &[VerificationStage]) -> VerificationEvidence {
         ..Default::default()
     };
     for stage in stages {
-        if stage.name == "execute" {
+        if matches!(stage.name.as_str(), "execute" | "contract") {
             if let Some(detail) = &stage.detail {
                 evidence.valid_invocations += detail
                     .get("valid_invocations")
@@ -909,7 +1201,7 @@ fn compute_report_summary(stages: &[VerificationStage]) -> ReportSummary {
                     }
                 }
             }
-            "execute" => {
+            "execute" | "contract" => {
                 summary.findings = detail
                     .get("findings_summary")
                     .and_then(|value| serde_json::from_value(value.clone()).ok())

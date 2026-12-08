@@ -1,0 +1,26 @@
+{
+  "binary_sha256": "247429a048ee1e8c80f8ad4b2aa1289b901c7e27828ea1cb1fc09a0662728eb1",
+  "invocation_wall_seconds_including_supplemental_lane_and_aggregation": 121.76,
+  "infrastructure_affected_excluded_costs": {
+    "provider_calls": 12,
+    "input_tokens": 224031,
+    "cached_input_tokens": 130048,
+    "output_tokens": 24934,
+    "agent_wall_seconds": 384.59963041599997,
+    "feedback_wall_seconds": 3.640041415999992,
+    "repair_apply_errors": 5
+  },
+  "valid_shortuuid_pilot_costs_not_retained_in_final_comparison": {
+    "provider_calls": 6,
+    "input_tokens": 95163,
+    "cached_input_tokens": 68096,
+    "output_tokens": 6708,
+    "agent_wall_seconds": 122.843306291,
+    "feedback_wall_seconds": 25.941080832000026,
+    "repair_apply_errors": 0
+  },
+  "reason": "Nested inflection and src layouts resolve relative target from source-parent cwd, doubling package/src component; shortuuid source loaded correctly",
+  "final_restart_policy": "Final product changes included native engine behavior and invocation accounting as well as source mapping. All nine assisted cells restart from pristine frozen candidates. No prior assisted result is retained in the definitive comparison.",
+  "private_references_unchanged": true,
+  "model_apply_errors_note": "Five second calls followed incorrect source-loading diagnostic paths; source allowlist correctly rejected them."
+}

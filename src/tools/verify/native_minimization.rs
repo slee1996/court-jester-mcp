@@ -1,4 +1,8 @@
 //! Bounded local reduction, with a fresh managed process for every observation.
+use std::time::Instant;
+
+use serde::Deserialize;
+
 use super::*;
 
 const MAX_OPERATIONS: usize = 32;

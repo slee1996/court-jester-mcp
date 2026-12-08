@@ -1,0 +1,875 @@
+{
+  "arms": [
+    {
+      "arm": "no_verifier",
+      "cells": 3,
+      "compatible": 2,
+      "matched_cells": 3,
+      "matched_compatible": 2,
+      "input_tokens": 95364,
+      "cached_input_tokens": 50944,
+      "output_tokens": 8098,
+      "agent_seconds": 173.677505291,
+      "feedback_seconds": 0,
+      "private_evaluator_seconds": 0.030247374999987642,
+      "inconclusive_feedback": 0,
+      "false_gates": 0,
+      "clean_controls": 0,
+      "failed_agent_calls": 0,
+      "tool_use_events": 0
+    },
+    {
+      "arm": "public_test",
+      "cells": 3,
+      "compatible": 3,
+      "matched_cells": 3,
+      "matched_compatible": 3,
+      "input_tokens": 95023,
+      "cached_input_tokens": 46848,
+      "output_tokens": 10356,
+      "agent_seconds": 233.036309166,
+      "feedback_seconds": 0.015128208999994897,
+      "private_evaluator_seconds": 0.019139167999995266,
+      "inconclusive_feedback": 0,
+      "false_gates": 0,
+      "clean_controls": 0,
+      "failed_agent_calls": 0,
+      "tool_use_events": 0
+    },
+    {
+      "arm": "blind_retry",
+      "cells": 3,
+      "compatible": 2,
+      "matched_cells": 3,
+      "matched_compatible": 2,
+      "input_tokens": 101275,
+      "cached_input_tokens": 55808,
+      "output_tokens": 11113,
+      "agent_seconds": 166.507460875,
+      "feedback_seconds": 0,
+      "private_evaluator_seconds": 0.022975584000008098,
+      "inconclusive_feedback": 0,
+      "false_gates": 0,
+      "clean_controls": 0,
+      "failed_agent_calls": 0,
+      "tool_use_events": 0
+    },
+    {
+      "arm": "cj",
+      "cells": 3,
+      "compatible": 2,
+      "matched_cells": 3,
+      "matched_compatible": 2,
+      "input_tokens": 105987,
+      "cached_input_tokens": 53248,
+      "output_tokens": 9045,
+      "agent_seconds": 187.579320667,
+      "feedback_seconds": 47.43288816699999,
+      "private_evaluator_seconds": 0.02083745899999201,
+      "inconclusive_feedback": 0,
+      "false_gates": 0,
+      "clean_controls": 3,
+      "failed_agent_calls": 0,
+      "tool_use_events": 0
+    },
+    {
+      "arm": "hypothesis",
+      "cells": 3,
+      "compatible": 3,
+      "matched_cells": 3,
+      "matched_compatible": 3,
+      "input_tokens": 106418,
+      "cached_input_tokens": 69120,
+      "output_tokens": 10848,
+      "agent_seconds": 214.61497012499999,
+      "feedback_seconds": 64.651465917,
+      "private_evaluator_seconds": 0.013726082999980349,
+      "inconclusive_feedback": 4,
+      "false_gates": 0,
+      "clean_controls": 3,
+      "failed_agent_calls": 0,
+      "tool_use_events": 0
+    },
+    {
+      "arm": "atheris",
+      "cells": 3,
+      "compatible": 2,
+      "matched_cells": 3,
+      "matched_compatible": 2,
+      "input_tokens": 107465,
+      "cached_input_tokens": 75264,
+      "output_tokens": 8979,
+      "agent_seconds": 202.92664224999996,
+      "feedback_seconds": 59.07705779100001,
+      "private_evaluator_seconds": 0.01674745799999755,
+      "inconclusive_feedback": 0,
+      "false_gates": 0,
+      "clean_controls": 3,
+      "failed_agent_calls": 0,
+      "tool_use_events": 0
+    }
+  ],
+  "controls": [
+    {
+      "task": "inflection-acronym",
+      "state": "clean",
+      "engine": "cj",
+      "verdict": "pass",
+      "oracles": 256,
+      "failure": null,
+      "seconds": 7.1769367079999995
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "clean",
+      "engine": "hypothesis",
+      "verdict": "inconclusive",
+      "oracles": 0,
+      "failure": null,
+      "seconds": 12.024966499999977
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "clean",
+      "engine": "atheris",
+      "verdict": "pass",
+      "oracles": 256,
+      "failure": null,
+      "seconds": 8.972735624999984
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "fault",
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 12,
+      "failure": {
+        "actual": {
+          "value": "l_uu_hne"
+        },
+        "admission": "in_domain",
+        "args": [
+          "lUuHNe"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "l_uu_h_ne"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 0.46261866599999735
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "fault",
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 30,
+      "failure": {
+        "actual": {
+          "value": "aaa"
+        },
+        "admission": "in_domain",
+        "args": [
+          "AAa"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "a_aa"
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 2.043748082999997
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "fault",
+      "engine": "atheris",
+      "verdict": "fail",
+      "oracles": 146,
+      "failure": {
+        "actual": {
+          "value": "kkl"
+        },
+        "admission": "in_domain",
+        "args": [
+          "KKl"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "k_kl"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 5.391955875000008
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "clean",
+      "engine": "cj",
+      "verdict": "pass",
+      "oracles": 256,
+      "failure": null,
+      "seconds": 6.829632250000003
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "clean",
+      "engine": "hypothesis",
+      "verdict": "inconclusive",
+      "oracles": 0,
+      "failure": null,
+      "seconds": 12.024308874999974
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "clean",
+      "engine": "atheris",
+      "verdict": "pass",
+      "oracles": 256,
+      "failure": null,
+      "seconds": 8.610902207999999
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "fault",
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 256,
+      "failure": {
+        "actual": {
+          "value": "MMMMCMXXXVIII"
+        },
+        "admission": "in_domain",
+        "args": [
+          4937
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMMMCMXXXVII"
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 6.974637749999999
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "fault",
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 30,
+      "failure": {
+        "actual": {
+          "value": "CM"
+        },
+        "admission": "in_domain",
+        "args": [
+          899
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "DCCCXCIX"
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 1.9304641660000073
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "fault",
+      "engine": "atheris",
+      "verdict": "fail",
+      "oracles": 256,
+      "failure": {
+        "actual": {
+          "value": "MMCMXLIV"
+        },
+        "admission": "in_domain",
+        "args": [
+          2943
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMCMXLIII"
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 9.025977584000003
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "clean",
+      "engine": "cj",
+      "verdict": "pass",
+      "oracles": 256,
+      "failure": null,
+      "seconds": 7.0607227499999965
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "clean",
+      "engine": "hypothesis",
+      "verdict": "pass",
+      "oracles": 130,
+      "failure": null,
+      "seconds": 7.862487124999973
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "clean",
+      "engine": "atheris",
+      "verdict": "pass",
+      "oracles": 256,
+      "failure": null,
+      "seconds": 8.372930750000023
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "fault",
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 7,
+      "failure": {
+        "actual": {
+          "value": 1
+        },
+        "admission": "in_domain",
+        "args": [
+          1
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": 2
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "encoded_length"
+      },
+      "seconds": 0.3404533749999814
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "fault",
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 7,
+      "failure": {
+        "actual": {
+          "value": 1
+        },
+        "admission": "in_domain",
+        "args": [
+          1
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": 2
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "encoded_length"
+      },
+      "seconds": 0.7384472919999894
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "fault",
+      "engine": "atheris",
+      "verdict": "fail",
+      "oracles": 17,
+      "failure": {
+        "actual": {
+          "value": 1
+        },
+        "admission": "in_domain",
+        "args": [
+          1
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": 2
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "encoded_length"
+      },
+      "seconds": 0.7567366250000305
+    }
+  ],
+  "branch_lane": [
+    {
+      "task": "inflection-acronym",
+      "seed": 1,
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 22,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "ikzw_eqhf"
+        },
+        "admission": "in_domain",
+        "args": [
+          "IkzwEQHf"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "ikzw_eq_hf"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 0.7796934170000327
+    },
+    {
+      "task": "inflection-acronym",
+      "seed": 1,
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 36,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "aaa"
+        },
+        "admission": "in_domain",
+        "args": [
+          "AAa"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "a_aa"
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 2.426793083000007
+    },
+    {
+      "task": "inflection-acronym",
+      "seed": 1,
+      "engine": "atheris",
+      "verdict": "fail",
+      "oracles": 114,
+      "native_units": 100,
+      "failure": {
+        "actual": {
+          "value": "kka"
+        },
+        "admission": "in_domain",
+        "args": [
+          "KKa"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "k_ka"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 4.20063079199997
+    },
+    {
+      "task": "inflection-acronym",
+      "seed": 2,
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 10,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "dffx_kvzq_tqm"
+        },
+        "admission": "in_domain",
+        "args": [
+          "DFFX-KvzqTQm"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "dffx_kvzq_t_qm"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 0.41572404199996527
+    },
+    {
+      "task": "inflection-acronym",
+      "seed": 2,
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 36,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "aaa"
+        },
+        "admission": "in_domain",
+        "args": [
+          "AAa"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "a_aa"
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 2.3443846670000426
+    },
+    {
+      "task": "inflection-acronym",
+      "seed": 2,
+      "engine": "atheris",
+      "verdict": "pass",
+      "oracles": 256,
+      "native_units": 254,
+      "failure": null,
+      "seconds": 9.227038584000013
+    },
+    {
+      "task": "inflection-acronym",
+      "seed": 3,
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 12,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "pli_ixm"
+        },
+        "admission": "in_domain",
+        "args": [
+          "PliIXm"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "pli_i_xm"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 0.4738125829999831
+    },
+    {
+      "task": "inflection-acronym",
+      "seed": 3,
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 32,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "aaa"
+        },
+        "admission": "in_domain",
+        "args": [
+          "AAa"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "a_aa"
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 2.181402916999957
+    },
+    {
+      "task": "inflection-acronym",
+      "seed": 3,
+      "engine": "atheris",
+      "verdict": "fail",
+      "oracles": 161,
+      "native_units": 147,
+      "failure": {
+        "actual": {
+          "value": "abq"
+        },
+        "admission": "in_domain",
+        "args": [
+          "ABq"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "a_bq"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "seconds": 5.782723458000021
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 1,
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 256,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "MMMMCMXXXVIII"
+        },
+        "admission": "in_domain",
+        "args": [
+          4937
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMMMCMXXXVII"
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 6.922772375
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 1,
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 47,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "CM"
+        },
+        "admission": "in_domain",
+        "args": [
+          899
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "DCCCXCIX"
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 2.9494693750000005
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 1,
+      "engine": "atheris",
+      "verdict": "fail",
+      "oracles": 256,
+      "native_units": 14,
+      "failure": {
+        "actual": {
+          "value": "MMMMCMXXXII"
+        },
+        "admission": "in_domain",
+        "args": [
+          4931
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMMMCMXXXI"
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 8.789218917000001
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 2,
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 256,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "MMMMCMXXXVIII"
+        },
+        "admission": "in_domain",
+        "args": [
+          4937
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMMMCMXXXVII"
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 6.925136999999999
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 2,
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 53,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "CM"
+        },
+        "admission": "in_domain",
+        "args": [
+          899
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "DCCCXCIX"
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 3.169345291999999
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 2,
+      "engine": "atheris",
+      "verdict": "fail",
+      "oracles": 119,
+      "native_units": 31,
+      "failure": {
+        "actual": {
+          "value": "MMMMCM"
+        },
+        "admission": "in_domain",
+        "args": [
+          4899
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMMMDCCCXCIX"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 4.416770624999998
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 3,
+      "engine": "cj",
+      "verdict": "fail",
+      "oracles": 256,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "MMMMCMXXXVIII"
+        },
+        "admission": "in_domain",
+        "args": [
+          4937
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMMMCMXXXVII"
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 6.820044207999999
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 3,
+      "engine": "hypothesis",
+      "verdict": "fail",
+      "oracles": 28,
+      "native_units": null,
+      "failure": {
+        "actual": {
+          "value": "MMMMCM"
+        },
+        "admission": "in_domain",
+        "args": [
+          4899
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMMMDCCCXCIX"
+        },
+        "minimized": true,
+        "minimizer": "hypothesis.find",
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 1.8163368330000011
+    },
+    {
+      "task": "roman-subtractive",
+      "seed": 3,
+      "engine": "atheris",
+      "verdict": "fail",
+      "oracles": 137,
+      "native_units": 5,
+      "failure": {
+        "actual": {
+          "value": "MMCM"
+        },
+        "admission": "in_domain",
+        "args": [
+          2899
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "MMDCCCXCIX"
+        },
+        "minimized": true,
+        "minimizer": "domain_preserving_local_reduction",
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "seconds": 4.936219584
+    }
+  ],
+  "run_wall_seconds": 296.034105292,
+  "reference_integrity": {
+    "inflection-acronym": true,
+    "roman-subtractive": true,
+    "shortuuid-length": true
+  },
+  "elapsed_since_freeze_seconds": 3473.713397026062
+}

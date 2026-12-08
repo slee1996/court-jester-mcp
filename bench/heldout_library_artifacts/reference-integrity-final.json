@@ -1,0 +1,18 @@
+{
+  "after_final_controls_and_replays": true,
+  "freeze_sha256": "312313ee003bff9edda6b2acc323aecf37f7faef03ce7ddcab56bc966d53f39d",
+  "references": {
+    "inflection-acronym": {
+      "matches_frozen_files": true,
+      "frozen_file_count": 17
+    },
+    "roman-subtractive": {
+      "matches_frozen_files": true,
+      "frozen_file_count": 18
+    },
+    "shortuuid-length": {
+      "matches_frozen_files": true,
+      "frozen_file_count": 10
+    }
+  }
+}

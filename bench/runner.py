@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import asdict
@@ -1006,6 +1007,8 @@ def run_commands(
         if not command:
             continue
         argv = [substitute_token(token, workspace) for token in command]
+        if argv and argv[0] == "python" and shutil.which("python") is None:
+            argv[0] = sys.executable
         start = time.time()
         completed = subprocess.run(
             argv,

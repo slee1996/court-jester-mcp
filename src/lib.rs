@@ -241,14 +241,17 @@ fn source_mode_for_path(
         .map(|extension| extension.to_ascii_lowercase());
     match extension.as_deref() {
         Some("tsx") | Some("jsx") => SourceMode::Tsx,
-        Some("ts") => SourceMode::TypeScript,
-        _ => {
+        Some("ts") | Some("mts") | Some("cts") | Some("js") | Some("mjs") | Some("cjs") => {
+            SourceMode::TypeScript
+        }
+        None => {
             if nearest_jsx_setting(path.unwrap_or(workspace_root), workspace_root) == Some(true) {
                 SourceMode::Tsx
             } else {
                 SourceMode::TypeScript
             }
         }
+        Some(_) => SourceMode::TypeScript,
     }
 }
 

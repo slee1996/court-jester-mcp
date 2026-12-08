@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "approved": true,
+  "callables": [
+    {
+      "path": "encode_zigzag",
+      "domains": [
+        {
+          "type": "integer",
+          "min": -500,
+          "max": 500
+        }
+      ],
+      "oracle": {
+        "kind": "differential"
+      }
+    }
+  ]
+}

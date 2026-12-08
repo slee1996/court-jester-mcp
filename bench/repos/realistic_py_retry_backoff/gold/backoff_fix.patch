@@ -1,0 +1,26 @@
+--- a/backoff.py
++++ b/backoff.py
+@@ -12,11 +12,11 @@
+ 
+ 
+ def compute_delay_ms(attempt: int, base_ms: int, cap_ms: int) -> int:
+-    if attempt <= 0 or base_ms <= 0:
++    if attempt <= 0 or base_ms <= 0 or cap_ms <= 0:
+         return 0
+-    exponent = min(attempt, 30)
++    exponent = min(attempt - 1, 30)
+     raw = base_ms * (1 << exponent)
+-    if cap_ms > 0 and raw > cap_ms:
++    if raw > cap_ms:
+         return cap_ms
+     return raw
+ 
+@@ -39,7 +39,7 @@
+         return False
+     if next_delay_ms < 0 or remaining_ms < 0:
+         return False
+-    return next_delay_ms < remaining_ms
++    return next_delay_ms <= remaining_ms
+ 
+ 
+ def build_retry_schedule(

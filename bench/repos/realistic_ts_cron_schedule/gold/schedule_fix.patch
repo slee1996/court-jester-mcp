@@ -1,0 +1,28 @@
+--- a/schedule.ts
++++ b/schedule.ts
+@@ -10,6 +10,7 @@
+   hour: { min: 0, max: 23 },
+   dom: { min: 1, max: 31 },
+   month: { min: 1, max: 12 },
++  dow: { min: 0, max: 6 },
+ };
+ 
+ export function fieldBounds(kind: FieldKind): [number, number] {
+@@ -19,7 +20,7 @@
+ 
+ // court-jester-properties sorted permutation
+ export function orderSlots(values: number[]): number[] {
+-  return [...values].reverse();
++  return [...values].sort((left, right) => left - right);
+ }
+ 
+ export function expandStepRange(
+@@ -34,7 +35,7 @@
+     return [];
+   }
+   const slots: number[] = [];
+-  for (let current = start; current < end; current += step) {
++  for (let current = start; current <= end; current += step) {
+     slots.push(current);
+   }
+   return slots;

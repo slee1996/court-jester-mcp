@@ -27,12 +27,12 @@ class FuzzEffectivenessTest(unittest.TestCase):
 
     def test_v4_keeps_differential_fixture_and_preserves_historical_denominator(self) -> None:
         legacy = load_manifest(DEFAULT_MANIFEST.with_name("fuzz_effectiveness_cases_v3.json"))
-        current = load_manifest(DEFAULT_MANIFEST)
-        self.assertEqual(current["suite"], "fuzz-effectiveness-v4")
-        self.assertEqual(len(current["cases"]), 13)
+        archived_v4 = load_manifest(DEFAULT_MANIFEST.with_name("fuzz_effectiveness_cases_v4.json"))
+        self.assertEqual(archived_v4["suite"], "fuzz-effectiveness-v4")
+        self.assertEqual(len(archived_v4["cases"]), 13)
         self.assertEqual(sum(case["kind"] == "mutation" for case in legacy["cases"]), 4)
-        self.assertEqual(sum(case["kind"] == "mutation" for case in current["cases"]), 3)
-        for before, after in zip(legacy["cases"], current["cases"]):
+        self.assertEqual(sum(case["kind"] == "mutation" for case in archived_v4["cases"]), 3)
+        for before, after in zip(legacy["cases"], archived_v4["cases"]):
             if before["id"] != "python-differential-regression":
                 self.assertEqual(before, after)
                 continue
@@ -42,6 +42,113 @@ class FuzzEffectivenessTest(unittest.TestCase):
             self.assertEqual(after["kind"], "observation")
             self.assertEqual(after["expected_verdict"], "inconclusive")
             self.assertEqual(after["expected_finding"]["input_classification"], "unknown")
+
+    def test_v5_is_default_preserves_v4_prefix_and_covers_new_nonheuristic_lanes(self) -> None:
+        archived_v4 = load_manifest(DEFAULT_MANIFEST.with_name("fuzz_effectiveness_cases_v4.json"))
+        current = load_manifest(DEFAULT_MANIFEST)
+        self.assertEqual(current["suite"], "fuzz-effectiveness-v5")
+        self.assertEqual(len(current["cases"]), 30)
+        self.assertEqual(current["cases"][:13], archived_v4["cases"])
+        self.assertEqual(sum(case["kind"] == "mutation" for case in current["cases"]), 9)
+        self.assertEqual(sum(case["kind"] == "control" for case in current["cases"]), 11)
+        self.assertEqual(sum(case["kind"] == "observation" for case in current["cases"]), 10)
+        techniques = {case["technique"] for case in current["cases"]}
+        for required in (
+            "nullable_seed_nonstarvation",
+            "closed_domain_runtime_contract",
+            "oracle_phase_separation",
+            "reviewed_contract_differential",
+            "reviewed_contract_property",
+            "clean_abstention_control",
+            "declared_property_directive",
+        ):
+            self.assertIn(required, techniques)
+        for case in current["cases"]:
+            from bench.fuzz_effectiveness import resolve_fixture
+
+            self.assertTrue(resolve_fixture(case["source"]).is_file(), case["id"])
+            if case.get("base_source"):
+                self.assertTrue(resolve_fixture(case["base_source"]).is_file(), case["id"])
+            if case.get("contract"):
+                self.assertTrue(resolve_fixture(case["contract"]).is_file(), case["id"])
+
+    def test_contract_failure_and_forbid_findings_evaluation(self) -> None:
+        case = {
+            "id": "contract-diff",
+            "kind": "mutation",
+            "technique": "reviewed_contract_differential",
+            "expected_verdict": "fail",
+            "expected_stage": {"name": "contract", "status": "failed"},
+            "expected_contract_failure": {
+                "path": "encode_zigzag",
+                "oracle": "differential",
+                "admission": "in_domain",
+            },
+        }
+        wrong_report = {
+            "verdict": "fail",
+            "_benchmark_exit_code": 1,
+            "stages": [
+                {
+                    "name": "contract",
+                    "status": "failed",
+                    "detail": {
+                        "failure": {
+                            "path": "encode_zigzag",
+                            "oracle": "round_trip",
+                            "admission": "in_domain",
+                        }
+                    },
+                }
+            ],
+        }
+        matched_report = {
+            "verdict": "fail",
+            "_benchmark_exit_code": 1,
+            "stages": [
+                {
+                    "name": "contract",
+                    "status": "failed",
+                    "detail": {
+                        "failure": {
+                            "path": "encode_zigzag",
+                            "oracle": "differential",
+                            "admission": "in_domain",
+                        }
+                    },
+                }
+            ],
+        }
+        self.assertFalse(evaluate_case(case, wrong_report)["matched"])
+        self.assertTrue(evaluate_case(case, matched_report)["matched"])
+
+        abstention_case = {
+            "id": "abstention",
+            "kind": "observation",
+            "technique": "clean_abstention_control",
+            "forbid_findings": True,
+            "expected_verdict": "inconclusive",
+            "expected_stage": {"name": "coverage", "status": "inconclusive"},
+        }
+        clean_abstention = {
+            "verdict": "inconclusive",
+            "_benchmark_exit_code": 3,
+            "stages": [{"name": "coverage", "status": "inconclusive", "detail": {}}],
+        }
+        noisy_abstention = {
+            "verdict": "inconclusive",
+            "_benchmark_exit_code": 3,
+            "stages": [
+                {"name": "coverage", "status": "inconclusive", "detail": {}},
+                {
+                    "name": "execute",
+                    "status": "inconclusive",
+                    "detail": {"findings": [{"category": "exception", "location": {"function": "x"}}]},
+                },
+            ],
+        }
+        self.assertTrue(evaluate_case(abstention_case, clean_abstention)["matched"])
+        self.assertFalse(evaluate_case(abstention_case, noisy_abstention)["matched"])
 
     def test_observation_requires_unknown_input_evidence_and_consistent_exit(self) -> None:
         case = {

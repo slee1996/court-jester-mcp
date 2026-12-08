@@ -1,0 +1,16 @@
+{
+  "classification": "Preliminary infrastructure failure; excluded from definitive repair comparison, costs retained",
+  "binary_sha256": "c22dfd754dc6debe39f07f51695d50673e5bf115e88d3c2ba37627283d788fb3",
+  "completed_provider_calls": 18,
+  "started_provider_calls": 18,
+  "agent_wall_seconds": 489.69838937299994,
+  "feedback_wall_seconds": 1.3901405420000117,
+  "input_tokens": 319270,
+  "cached_input_tokens": 181760,
+  "output_tokens": 32231,
+  "all_repair_feedback_inconclusive": true,
+  "campaign_invocation_wall_seconds": 108.87,
+  "reason": "actual CLI sandbox launcher rejected /tmp source alias before any oracle calls",
+  "clean_fault_and_branch_control_calls": 27,
+  "cancel_note": "Parent cancellation request arrived with automatic completion delivery; no process remained to cancel."
+}

@@ -45,6 +45,10 @@ pub(super) fn selected_settings(cmd: &str, args: &CliArgs) -> serde_json::Value 
         "source_test_mappings": args.config_targets,
         "test_runner": args.test_runner,
         "suppressions_file": args.suppressions_file,
+        "contract_file": args.contract_file,
+        "contract_engine": args.contract_engine.as_deref().unwrap_or("deterministic"),
+        "contract_seed": args.contract_seed.unwrap_or(1),
+        "contract_max_calls": args.contract_max_calls.unwrap_or(1000),
         "limits": {
             "memory_mb": args.verification_memory_mb(),
             "timeouts": court_jester::tools::verify::verification_timeouts(),
@@ -105,15 +109,19 @@ struct Defaults {
     #[serde(default)]
     test_files: Vec<String>,
     suppressions_file: Option<String>,
+    contract_file: Option<String>,
+    contract_engine: Option<String>,
+    contract_seed: Option<u64>,
+    contract_max_calls: Option<u64>,
 }
 
 pub(super) fn apply(cmd: &str, rest: &[String], explicit: CliArgs) -> Result<CliArgs, String> {
     if explicit.no_repo_config && explicit.repo_config.is_some() {
         return Err("--repo-config conflicts with --no-repo-config".into());
     }
-    if !matches!(cmd, "verify" | "ci" | "doctor") {
+    if !matches!(cmd, "verify" | "ci" | "doctor" | "contract") {
         return if explicit.repo_config.is_some() {
-            Err("--repo-config supports verify, ci, and doctor".into())
+            Err("--repo-config supports verify, ci, doctor, and contract".into())
         } else {
             Ok(explicit)
         };
@@ -184,6 +192,22 @@ pub(super) fn apply(cmd: &str, rest: &[String], explicit: CliArgs) -> Result<Cli
     flag("--coverage-gate", defaults.coverage_gate);
     flag("--execute-gate", defaults.execute_gate);
     flag("--inferred-oracle-gate", defaults.inferred_oracle_gate);
+    if matches!(cmd, "verify" | "contract") {
+        flag("--engine", defaults.contract_engine);
+        flag("--seed", defaults.contract_seed.map(|v| v.to_string()));
+        flag(
+            "--max-calls",
+            defaults.contract_max_calls.map(|v| v.to_string()),
+        );
+        flag(
+            "--contract-file",
+            defaults
+                .contract_file
+                .as_deref()
+                .map(|file| configured_path(root, file))
+                .transpose()?,
+        );
+    }
     // Validate defaults even when the CLI would override them. Typos and invalid
     // budgets must not become latent failures on a subsequent invocation.
     let parsed =
@@ -238,7 +262,7 @@ fn discover(cmd: &str, args: &CliArgs) -> Result<Option<PathBuf>, String> {
     // selected Git repository remains the invocation repository.
     let start = if let Some(project) = &args.project_dir {
         cwd.join(project)
-    } else if matches!(cmd, "verify" | "doctor") {
+    } else if matches!(cmd, "verify" | "doctor" | "contract") {
         args.file
             .as_deref()
             .map(|file| cwd.join(file))

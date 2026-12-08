@@ -1,0 +1,89 @@
+{
+  "final_clean_fault_control_wall_seconds": 106.60066220699994,
+  "final_branch_lane_wall_seconds": 74.57751775199999,
+  "replay_wall_seconds": 0.6364286259999999,
+  "final_product_cli_calls": 57,
+  "final_clean_fault_control_calls": 18,
+  "final_branch_loop_calls": 18,
+  "final_repair_feedback_calls": 18,
+  "final_replay_calls": 3,
+  "native_final_cells_by_outcome": {
+    "pass": 4,
+    "fail": 8,
+    "inconclusive": 0
+  },
+  "lane_medians": [
+    {
+      "task": "inflection-acronym",
+      "engine": "cj",
+      "findings": 3,
+      "cells": 3,
+      "median_completion_seconds": 0.4738125829999831,
+      "oracle_calls": [
+        22,
+        10,
+        12
+      ]
+    },
+    {
+      "task": "inflection-acronym",
+      "engine": "hypothesis",
+      "findings": 3,
+      "cells": 3,
+      "median_completion_seconds": 2.3443846670000426,
+      "oracle_calls": [
+        36,
+        36,
+        32
+      ]
+    },
+    {
+      "task": "inflection-acronym",
+      "engine": "atheris",
+      "findings": 2,
+      "cells": 3,
+      "median_completion_seconds": 5.782723458000021,
+      "oracle_calls": [
+        114,
+        256,
+        161
+      ]
+    },
+    {
+      "task": "roman-subtractive",
+      "engine": "cj",
+      "findings": 3,
+      "cells": 3,
+      "median_completion_seconds": 6.922772375,
+      "oracle_calls": [
+        256,
+        256,
+        256
+      ]
+    },
+    {
+      "task": "roman-subtractive",
+      "engine": "hypothesis",
+      "findings": 3,
+      "cells": 3,
+      "median_completion_seconds": 2.9494693750000005,
+      "oracle_calls": [
+        47,
+        53,
+        28
+      ]
+    },
+    {
+      "task": "roman-subtractive",
+      "engine": "atheris",
+      "findings": 3,
+      "cells": 3,
+      "median_completion_seconds": 4.936219584,
+      "oracle_calls": [
+        256,
+        119,
+        137
+      ]
+    }
+  ]
+}

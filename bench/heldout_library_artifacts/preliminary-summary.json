@@ -1,0 +1,1723 @@
+{
+  "freeze_sha256": "312313ee003bff9edda6b2acc323aecf37f7faef03ce7ddcab56bc966d53f39d",
+  "results": [
+    {
+      "task": "inflection-acronym",
+      "arm": "atheris",
+      "final": {
+        "compatible": true,
+        "case_count": 28,
+        "passed": 28,
+        "failures": [],
+        "wall_seconds": 0.0016392089999897053
+      },
+      "final_hashes": {
+        "LICENSE": "9e9f9b4b2e7543ad1486f1328bf9ec50e5a5e2bb9caceb59652496dd61e64133",
+        "MANIFEST.in": "853ecc90d436ab8d2101abed0a3c2d680b7d0c683bfcbf21aac6d6def755a595",
+        "PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "README.rst": "cd1dc3368b42f8dc5b35db896fc6d52b8bb5925267ac122e118becf21f15a54c",
+        "campaign_contract.json": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+        "docs/Makefile": "bda46b9bf49ebbde00485891036a07c5bee063c075db0ade1b4e6055c5d0f963",
+        "docs/conf.py": "702c0f30935d005ddfca8a55990ae00c04973d1ba1d22a12f8bdb3b7b0e864d0",
+        "docs/index.rst": "faefd7372d9d8d638318c5039edc16780804c56755611e9858e4f56ace561cf6",
+        "inflection/__init__.py": "bc0b8cfe0d7981e0af4ad2d53a4e1618cff098817b1651e89da412320cc8137b",
+        "inflection/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "inflection.egg-info/PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "inflection.egg-info/SOURCES.txt": "59331e9f91abb81694fc8e519d3c8743eb823576a073d06e4f260d2bc5aae0c6",
+        "inflection.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/not-zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/top_level.txt": "013daf6116463066276ac35d8f8a096e949d765b58499ddc6461fc063a3bc50a",
+        "setup.cfg": "1b790f9172531f9aff04779c9d68a6d6ac2fea5bfc3c6065f3df0a75463cdb68",
+        "setup.py": "e031b6059ee5241150ea0263fc0a26b106d13030fa4a874a86df048dfa1808ea",
+        "test_inflection.py": "f92c5085ba83c07192ca12fd024d828a734b7996226893bf9d72e649fc10200b"
+      },
+      "wall_seconds": 69.1304535,
+      "agent_wall_seconds": 69.05591016599999,
+      "feedback_wall_seconds": 0.0526861670000045,
+      "tokens": {
+        "input_tokens": 39579,
+        "cached_input_tokens": 19968,
+        "output_tokens": 3636
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "inflection-acronym",
+      "arm": "blind_retry",
+      "final": {
+        "compatible": true,
+        "case_count": 28,
+        "passed": 28,
+        "failures": [],
+        "wall_seconds": 0.003865417000000093
+      },
+      "final_hashes": {
+        "LICENSE": "9e9f9b4b2e7543ad1486f1328bf9ec50e5a5e2bb9caceb59652496dd61e64133",
+        "MANIFEST.in": "853ecc90d436ab8d2101abed0a3c2d680b7d0c683bfcbf21aac6d6def755a595",
+        "PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "README.rst": "cd1dc3368b42f8dc5b35db896fc6d52b8bb5925267ac122e118becf21f15a54c",
+        "docs/Makefile": "bda46b9bf49ebbde00485891036a07c5bee063c075db0ade1b4e6055c5d0f963",
+        "docs/conf.py": "702c0f30935d005ddfca8a55990ae00c04973d1ba1d22a12f8bdb3b7b0e864d0",
+        "docs/index.rst": "faefd7372d9d8d638318c5039edc16780804c56755611e9858e4f56ace561cf6",
+        "inflection/__init__.py": "e0b69b6bee01f5967ea5c73718f9f5b8282fce37d7c0e45cc74f4af0b53e3d1f",
+        "inflection/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "inflection.egg-info/PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "inflection.egg-info/SOURCES.txt": "59331e9f91abb81694fc8e519d3c8743eb823576a073d06e4f260d2bc5aae0c6",
+        "inflection.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/not-zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/top_level.txt": "013daf6116463066276ac35d8f8a096e949d765b58499ddc6461fc063a3bc50a",
+        "setup.cfg": "1b790f9172531f9aff04779c9d68a6d6ac2fea5bfc3c6065f3df0a75463cdb68",
+        "setup.py": "e031b6059ee5241150ea0263fc0a26b106d13030fa4a874a86df048dfa1808ea",
+        "test_inflection.py": "f92c5085ba83c07192ca12fd024d828a734b7996226893bf9d72e649fc10200b"
+      },
+      "wall_seconds": 69.155224958,
+      "agent_wall_seconds": 69.120052624,
+      "feedback_wall_seconds": 0,
+      "tokens": {
+        "input_tokens": 35978,
+        "cached_input_tokens": 13824,
+        "output_tokens": 5395
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "inflection-acronym",
+      "arm": "cj",
+      "final": {
+        "compatible": true,
+        "case_count": 28,
+        "passed": 28,
+        "failures": [],
+        "wall_seconds": 0.006686541000000545
+      },
+      "final_hashes": {
+        "LICENSE": "9e9f9b4b2e7543ad1486f1328bf9ec50e5a5e2bb9caceb59652496dd61e64133",
+        "MANIFEST.in": "853ecc90d436ab8d2101abed0a3c2d680b7d0c683bfcbf21aac6d6def755a595",
+        "PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "README.rst": "cd1dc3368b42f8dc5b35db896fc6d52b8bb5925267ac122e118becf21f15a54c",
+        "campaign_contract.json": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+        "docs/Makefile": "bda46b9bf49ebbde00485891036a07c5bee063c075db0ade1b4e6055c5d0f963",
+        "docs/conf.py": "702c0f30935d005ddfca8a55990ae00c04973d1ba1d22a12f8bdb3b7b0e864d0",
+        "docs/index.rst": "faefd7372d9d8d638318c5039edc16780804c56755611e9858e4f56ace561cf6",
+        "inflection/__init__.py": "44f755c5eb4c25362477e881558a803f6c1e98ad41992be79f3a3ff98cae3c1b",
+        "inflection/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "inflection.egg-info/PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "inflection.egg-info/SOURCES.txt": "59331e9f91abb81694fc8e519d3c8743eb823576a073d06e4f260d2bc5aae0c6",
+        "inflection.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/not-zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/top_level.txt": "013daf6116463066276ac35d8f8a096e949d765b58499ddc6461fc063a3bc50a",
+        "setup.cfg": "1b790f9172531f9aff04779c9d68a6d6ac2fea5bfc3c6065f3df0a75463cdb68",
+        "setup.py": "e031b6059ee5241150ea0263fc0a26b106d13030fa4a874a86df048dfa1808ea",
+        "test_inflection.py": "f92c5085ba83c07192ca12fd024d828a734b7996226893bf9d72e649fc10200b"
+      },
+      "wall_seconds": 45.046575833000006,
+      "agent_wall_seconds": 44.087029625,
+      "feedback_wall_seconds": 0.9307814159999985,
+      "tokens": {
+        "input_tokens": 40049,
+        "cached_input_tokens": 13824,
+        "output_tokens": 4157
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "inflection-acronym",
+      "arm": "hypothesis",
+      "final": {
+        "compatible": true,
+        "case_count": 28,
+        "passed": 28,
+        "failures": [],
+        "wall_seconds": 0.002374083999995946
+      },
+      "final_hashes": {
+        "LICENSE": "9e9f9b4b2e7543ad1486f1328bf9ec50e5a5e2bb9caceb59652496dd61e64133",
+        "MANIFEST.in": "853ecc90d436ab8d2101abed0a3c2d680b7d0c683bfcbf21aac6d6def755a595",
+        "PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "README.rst": "cd1dc3368b42f8dc5b35db896fc6d52b8bb5925267ac122e118becf21f15a54c",
+        "campaign_contract.json": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+        "docs/Makefile": "bda46b9bf49ebbde00485891036a07c5bee063c075db0ade1b4e6055c5d0f963",
+        "docs/conf.py": "702c0f30935d005ddfca8a55990ae00c04973d1ba1d22a12f8bdb3b7b0e864d0",
+        "docs/index.rst": "faefd7372d9d8d638318c5039edc16780804c56755611e9858e4f56ace561cf6",
+        "inflection/__init__.py": "02e7afe7f5a4449386bfdd19c68db85cb5db6df7d4aec012b29cdb09bd443b32",
+        "inflection/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "inflection.egg-info/PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "inflection.egg-info/SOURCES.txt": "59331e9f91abb81694fc8e519d3c8743eb823576a073d06e4f260d2bc5aae0c6",
+        "inflection.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/not-zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/top_level.txt": "013daf6116463066276ac35d8f8a096e949d765b58499ddc6461fc063a3bc50a",
+        "setup.cfg": "1b790f9172531f9aff04779c9d68a6d6ac2fea5bfc3c6065f3df0a75463cdb68",
+        "setup.py": "e031b6059ee5241150ea0263fc0a26b106d13030fa4a874a86df048dfa1808ea",
+        "test_inflection.py": "f92c5085ba83c07192ca12fd024d828a734b7996226893bf9d72e649fc10200b"
+      },
+      "wall_seconds": 71.537990084,
+      "agent_wall_seconds": 71.356077833,
+      "feedback_wall_seconds": 0.15506504099999674,
+      "tokens": {
+        "input_tokens": 40878,
+        "cached_input_tokens": 17920,
+        "output_tokens": 7390
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "inflection-acronym",
+      "arm": "no_verifier",
+      "final": {
+        "compatible": true,
+        "case_count": 28,
+        "passed": 28,
+        "failures": [],
+        "wall_seconds": 0.0068199170000013964
+      },
+      "final_hashes": {
+        "LICENSE": "9e9f9b4b2e7543ad1486f1328bf9ec50e5a5e2bb9caceb59652496dd61e64133",
+        "MANIFEST.in": "853ecc90d436ab8d2101abed0a3c2d680b7d0c683bfcbf21aac6d6def755a595",
+        "PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "README.rst": "cd1dc3368b42f8dc5b35db896fc6d52b8bb5925267ac122e118becf21f15a54c",
+        "docs/Makefile": "bda46b9bf49ebbde00485891036a07c5bee063c075db0ade1b4e6055c5d0f963",
+        "docs/conf.py": "702c0f30935d005ddfca8a55990ae00c04973d1ba1d22a12f8bdb3b7b0e864d0",
+        "docs/index.rst": "faefd7372d9d8d638318c5039edc16780804c56755611e9858e4f56ace561cf6",
+        "inflection/__init__.py": "e59dca28880d167b78a858e564b735351501f762c3dc7e28f8a86ea8d0825583",
+        "inflection/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "inflection.egg-info/PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "inflection.egg-info/SOURCES.txt": "59331e9f91abb81694fc8e519d3c8743eb823576a073d06e4f260d2bc5aae0c6",
+        "inflection.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/not-zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/top_level.txt": "013daf6116463066276ac35d8f8a096e949d765b58499ddc6461fc063a3bc50a",
+        "setup.cfg": "1b790f9172531f9aff04779c9d68a6d6ac2fea5bfc3c6065f3df0a75463cdb68",
+        "setup.py": "e031b6059ee5241150ea0263fc0a26b106d13030fa4a874a86df048dfa1808ea",
+        "test_inflection.py": "f92c5085ba83c07192ca12fd024d828a734b7996226893bf9d72e649fc10200b"
+      },
+      "wall_seconds": 68.283013541,
+      "agent_wall_seconds": 68.258006333,
+      "feedback_wall_seconds": 0,
+      "tokens": {
+        "input_tokens": 34467,
+        "cached_input_tokens": 13056,
+        "output_tokens": 3467
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "inflection-acronym",
+      "arm": "public_test",
+      "final": {
+        "compatible": true,
+        "case_count": 28,
+        "passed": 28,
+        "failures": [],
+        "wall_seconds": 0.001202750000004471
+      },
+      "final_hashes": {
+        "LICENSE": "9e9f9b4b2e7543ad1486f1328bf9ec50e5a5e2bb9caceb59652496dd61e64133",
+        "MANIFEST.in": "853ecc90d436ab8d2101abed0a3c2d680b7d0c683bfcbf21aac6d6def755a595",
+        "PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "README.rst": "cd1dc3368b42f8dc5b35db896fc6d52b8bb5925267ac122e118becf21f15a54c",
+        "docs/Makefile": "bda46b9bf49ebbde00485891036a07c5bee063c075db0ade1b4e6055c5d0f963",
+        "docs/conf.py": "702c0f30935d005ddfca8a55990ae00c04973d1ba1d22a12f8bdb3b7b0e864d0",
+        "docs/index.rst": "faefd7372d9d8d638318c5039edc16780804c56755611e9858e4f56ace561cf6",
+        "inflection/__init__.py": "03a492763d5b8a17cb60062a0dad2ce2e8957a488a8d53c3949b85208072eb5d",
+        "inflection/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "inflection.egg-info/PKG-INFO": "09ec2fbcd26cda039cae4a58f2f210509c738586ebf2c2b6745f78e5f98ee176",
+        "inflection.egg-info/SOURCES.txt": "59331e9f91abb81694fc8e519d3c8743eb823576a073d06e4f260d2bc5aae0c6",
+        "inflection.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/not-zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "inflection.egg-info/top_level.txt": "013daf6116463066276ac35d8f8a096e949d765b58499ddc6461fc063a3bc50a",
+        "setup.cfg": "1b790f9172531f9aff04779c9d68a6d6ac2fea5bfc3c6065f3df0a75463cdb68",
+        "setup.py": "e031b6059ee5241150ea0263fc0a26b106d13030fa4a874a86df048dfa1808ea",
+        "test_inflection.py": "f92c5085ba83c07192ca12fd024d828a734b7996226893bf9d72e649fc10200b"
+      },
+      "wall_seconds": 104.05821449999999,
+      "agent_wall_seconds": 104.02760875,
+      "feedback_wall_seconds": 0.0047208750000038435,
+      "tokens": {
+        "input_tokens": 34069,
+        "cached_input_tokens": 6912,
+        "output_tokens": 4111
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "roman-subtractive",
+      "arm": "atheris",
+      "final": {
+        "compatible": true,
+        "case_count": 5020,
+        "passed": 5020,
+        "failures": [],
+        "wall_seconds": 0.0130955000000057
+      },
+      "final_hashes": {
+        "CHANGES.rst": "429df4c007fbe98ef189c509da5923ab26b4e54289372e788edf1f23441dff87",
+        "CONTRIBUTING.md": "e6ea4f11f8e7fd91b3d8f3f4eb4f078fe7c15141c4da74fd620745ff052036ff",
+        "COPYRIGHT.txt": "fd07045537e3c92f609974a5ce72705c7a67d513506d61183cf44677c83d1301",
+        "LICENSE.txt": "3e671db11df687516cc1db5b3d65e4aa383eaca3c20cea3faf53a0f7335d0a3c",
+        "MANIFEST.in": "3f6e109b7f5709fc29e66fa045b966a0360bcad06c312a4b92f92609918dfa79",
+        "PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "README.rst": "ecbe8ae592eb94a909805be02534b7ff5b0267119604c62a7cc59a07b2ba7d47",
+        "campaign_contract.json": "19b27ebf7adc6e271feada3a491cf6f054774a384a112a274157aa3710cd7c65",
+        "setup.cfg": "645b5e086e941cef61a10d9d6fbc6845e9c1e987479e38aed391d8ccdbb10e90",
+        "setup.py": "2f5753785dcf381ee45deeb0d7e537d58857d4238233b5fa4688f02e8e2867c1",
+        "src/roman.egg-info/PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "src/roman.egg-info/SOURCES.txt": "7c94589162b03586f0ca70d16f64a8c7d5168b98fedc2a53eab8560118df3cbf",
+        "src/roman.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.egg-info/entry_points.txt": "d899dc52908c16fdabb77b88c681f87018ae40a053b56b77b7a651b66885d328",
+        "src/roman.egg-info/top_level.txt": "01d04a350ac77961d97b44080f7edb1fcb4e21671df714ce48161ea970380572",
+        "src/roman.egg-info/zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.py": "fdd9522c52ee2db6916b67a40d008a6a6501ffdb9a4d99e0b7f9b10f45a1ce5b",
+        "src/tests.py": "9066cd44113a4e902a7f323e1136bc5ebf13dbd782a6750bf3932d1779326f08",
+        "tox.ini": "43ae2c7a5e13469b42d75d76afdc6d8d727f1d058aef7c10959ec2771bd575ce"
+      },
+      "wall_seconds": 54.116232458,
+      "agent_wall_seconds": 54.040201124999996,
+      "feedback_wall_seconds": 0.04073300099999955,
+      "tokens": {
+        "input_tokens": 34841,
+        "cached_input_tokens": 22016,
+        "output_tokens": 2559
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "roman-subtractive",
+      "arm": "blind_retry",
+      "final": {
+        "compatible": true,
+        "case_count": 5020,
+        "passed": 5020,
+        "failures": [],
+        "wall_seconds": 0.01782879200000309
+      },
+      "final_hashes": {
+        "CHANGES.rst": "429df4c007fbe98ef189c509da5923ab26b4e54289372e788edf1f23441dff87",
+        "CONTRIBUTING.md": "e6ea4f11f8e7fd91b3d8f3f4eb4f078fe7c15141c4da74fd620745ff052036ff",
+        "COPYRIGHT.txt": "fd07045537e3c92f609974a5ce72705c7a67d513506d61183cf44677c83d1301",
+        "LICENSE.txt": "3e671db11df687516cc1db5b3d65e4aa383eaca3c20cea3faf53a0f7335d0a3c",
+        "MANIFEST.in": "3f6e109b7f5709fc29e66fa045b966a0360bcad06c312a4b92f92609918dfa79",
+        "PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "README.rst": "ecbe8ae592eb94a909805be02534b7ff5b0267119604c62a7cc59a07b2ba7d47",
+        "setup.cfg": "645b5e086e941cef61a10d9d6fbc6845e9c1e987479e38aed391d8ccdbb10e90",
+        "setup.py": "2f5753785dcf381ee45deeb0d7e537d58857d4238233b5fa4688f02e8e2867c1",
+        "src/roman.egg-info/PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "src/roman.egg-info/SOURCES.txt": "7c94589162b03586f0ca70d16f64a8c7d5168b98fedc2a53eab8560118df3cbf",
+        "src/roman.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.egg-info/entry_points.txt": "d899dc52908c16fdabb77b88c681f87018ae40a053b56b77b7a651b66885d328",
+        "src/roman.egg-info/top_level.txt": "01d04a350ac77961d97b44080f7edb1fcb4e21671df714ce48161ea970380572",
+        "src/roman.egg-info/zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.py": "c1a5f236992ce7ed59038ac6abbc6488a957ff6e56c34b4a71258750a9dbe583",
+        "src/tests.py": "9066cd44113a4e902a7f323e1136bc5ebf13dbd782a6750bf3932d1779326f08",
+        "tox.ini": "43ae2c7a5e13469b42d75d76afdc6d8d727f1d058aef7c10959ec2771bd575ce"
+      },
+      "wall_seconds": 56.584844374999996,
+      "agent_wall_seconds": 56.541203959,
+      "feedback_wall_seconds": 0,
+      "tokens": {
+        "input_tokens": 34361,
+        "cached_input_tokens": 19968,
+        "output_tokens": 2730
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "roman-subtractive",
+      "arm": "cj",
+      "final": {
+        "compatible": true,
+        "case_count": 5020,
+        "passed": 5020,
+        "failures": [],
+        "wall_seconds": 0.017658958999994923
+      },
+      "final_hashes": {
+        "CHANGES.rst": "429df4c007fbe98ef189c509da5923ab26b4e54289372e788edf1f23441dff87",
+        "CONTRIBUTING.md": "e6ea4f11f8e7fd91b3d8f3f4eb4f078fe7c15141c4da74fd620745ff052036ff",
+        "COPYRIGHT.txt": "fd07045537e3c92f609974a5ce72705c7a67d513506d61183cf44677c83d1301",
+        "LICENSE.txt": "3e671db11df687516cc1db5b3d65e4aa383eaca3c20cea3faf53a0f7335d0a3c",
+        "MANIFEST.in": "3f6e109b7f5709fc29e66fa045b966a0360bcad06c312a4b92f92609918dfa79",
+        "PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "README.rst": "ecbe8ae592eb94a909805be02534b7ff5b0267119604c62a7cc59a07b2ba7d47",
+        "campaign_contract.json": "19b27ebf7adc6e271feada3a491cf6f054774a384a112a274157aa3710cd7c65",
+        "setup.cfg": "645b5e086e941cef61a10d9d6fbc6845e9c1e987479e38aed391d8ccdbb10e90",
+        "setup.py": "2f5753785dcf381ee45deeb0d7e537d58857d4238233b5fa4688f02e8e2867c1",
+        "src/roman.egg-info/PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "src/roman.egg-info/SOURCES.txt": "7c94589162b03586f0ca70d16f64a8c7d5168b98fedc2a53eab8560118df3cbf",
+        "src/roman.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.egg-info/entry_points.txt": "d899dc52908c16fdabb77b88c681f87018ae40a053b56b77b7a651b66885d328",
+        "src/roman.egg-info/top_level.txt": "01d04a350ac77961d97b44080f7edb1fcb4e21671df714ce48161ea970380572",
+        "src/roman.egg-info/zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.py": "f01f34a18582c06c9b55fe582b8e0f6780e173fecc9db0082655d58b90e5e8cf",
+        "src/tests.py": "9066cd44113a4e902a7f323e1136bc5ebf13dbd782a6750bf3932d1779326f08",
+        "tox.ini": "43ae2c7a5e13469b42d75d76afdc6d8d727f1d058aef7c10959ec2771bd575ce"
+      },
+      "wall_seconds": 52.413967916999994,
+      "agent_wall_seconds": 52.326550916,
+      "feedback_wall_seconds": 0.04472149999999786,
+      "tokens": {
+        "input_tokens": 34832,
+        "cached_input_tokens": 24064,
+        "output_tokens": 2475
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "roman-subtractive",
+      "arm": "hypothesis",
+      "final": {
+        "compatible": true,
+        "case_count": 5020,
+        "passed": 5020,
+        "failures": [],
+        "wall_seconds": 0.018540792000003137
+      },
+      "final_hashes": {
+        "CHANGES.rst": "429df4c007fbe98ef189c509da5923ab26b4e54289372e788edf1f23441dff87",
+        "CONTRIBUTING.md": "e6ea4f11f8e7fd91b3d8f3f4eb4f078fe7c15141c4da74fd620745ff052036ff",
+        "COPYRIGHT.txt": "fd07045537e3c92f609974a5ce72705c7a67d513506d61183cf44677c83d1301",
+        "LICENSE.txt": "3e671db11df687516cc1db5b3d65e4aa383eaca3c20cea3faf53a0f7335d0a3c",
+        "MANIFEST.in": "3f6e109b7f5709fc29e66fa045b966a0360bcad06c312a4b92f92609918dfa79",
+        "PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "README.rst": "ecbe8ae592eb94a909805be02534b7ff5b0267119604c62a7cc59a07b2ba7d47",
+        "campaign_contract.json": "19b27ebf7adc6e271feada3a491cf6f054774a384a112a274157aa3710cd7c65",
+        "setup.cfg": "645b5e086e941cef61a10d9d6fbc6845e9c1e987479e38aed391d8ccdbb10e90",
+        "setup.py": "2f5753785dcf381ee45deeb0d7e537d58857d4238233b5fa4688f02e8e2867c1",
+        "src/roman.egg-info/PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "src/roman.egg-info/SOURCES.txt": "7c94589162b03586f0ca70d16f64a8c7d5168b98fedc2a53eab8560118df3cbf",
+        "src/roman.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.egg-info/entry_points.txt": "d899dc52908c16fdabb77b88c681f87018ae40a053b56b77b7a651b66885d328",
+        "src/roman.egg-info/top_level.txt": "01d04a350ac77961d97b44080f7edb1fcb4e21671df714ce48161ea970380572",
+        "src/roman.egg-info/zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.py": "1a9a06d8fed6dc538d639fc4fffff88811f011dd0d60cc8ee832a023fde52ff8",
+        "src/tests.py": "9066cd44113a4e902a7f323e1136bc5ebf13dbd782a6750bf3932d1779326f08",
+        "tox.ini": "43ae2c7a5e13469b42d75d76afdc6d8d727f1d058aef7c10959ec2771bd575ce"
+      },
+      "wall_seconds": 43.338429,
+      "agent_wall_seconds": 43.249200791999996,
+      "feedback_wall_seconds": 0.049771833999994186,
+      "tokens": {
+        "input_tokens": 34841,
+        "cached_input_tokens": 17920,
+        "output_tokens": 2664
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "roman-subtractive",
+      "arm": "no_verifier",
+      "final": {
+        "compatible": true,
+        "case_count": 5020,
+        "passed": 5020,
+        "failures": [],
+        "wall_seconds": 0.021071332999994752
+      },
+      "final_hashes": {
+        "CHANGES.rst": "429df4c007fbe98ef189c509da5923ab26b4e54289372e788edf1f23441dff87",
+        "CONTRIBUTING.md": "e6ea4f11f8e7fd91b3d8f3f4eb4f078fe7c15141c4da74fd620745ff052036ff",
+        "COPYRIGHT.txt": "fd07045537e3c92f609974a5ce72705c7a67d513506d61183cf44677c83d1301",
+        "LICENSE.txt": "3e671db11df687516cc1db5b3d65e4aa383eaca3c20cea3faf53a0f7335d0a3c",
+        "MANIFEST.in": "3f6e109b7f5709fc29e66fa045b966a0360bcad06c312a4b92f92609918dfa79",
+        "PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "README.rst": "ecbe8ae592eb94a909805be02534b7ff5b0267119604c62a7cc59a07b2ba7d47",
+        "setup.cfg": "645b5e086e941cef61a10d9d6fbc6845e9c1e987479e38aed391d8ccdbb10e90",
+        "setup.py": "2f5753785dcf381ee45deeb0d7e537d58857d4238233b5fa4688f02e8e2867c1",
+        "src/roman.egg-info/PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "src/roman.egg-info/SOURCES.txt": "7c94589162b03586f0ca70d16f64a8c7d5168b98fedc2a53eab8560118df3cbf",
+        "src/roman.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.egg-info/entry_points.txt": "d899dc52908c16fdabb77b88c681f87018ae40a053b56b77b7a651b66885d328",
+        "src/roman.egg-info/top_level.txt": "01d04a350ac77961d97b44080f7edb1fcb4e21671df714ce48161ea970380572",
+        "src/roman.egg-info/zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.py": "c1a5f236992ce7ed59038ac6abbc6488a957ff6e56c34b4a71258750a9dbe583",
+        "src/tests.py": "9066cd44113a4e902a7f323e1136bc5ebf13dbd782a6750bf3932d1779326f08",
+        "tox.ini": "43ae2c7a5e13469b42d75d76afdc6d8d727f1d058aef7c10959ec2771bd575ce"
+      },
+      "wall_seconds": 48.18735225,
+      "agent_wall_seconds": 48.145613083,
+      "feedback_wall_seconds": 0,
+      "tokens": {
+        "input_tokens": 29958,
+        "cached_input_tokens": 19968,
+        "output_tokens": 1612
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "roman-subtractive",
+      "arm": "public_test",
+      "final": {
+        "compatible": true,
+        "case_count": 5020,
+        "passed": 5020,
+        "failures": [],
+        "wall_seconds": 0.01746433399999603
+      },
+      "final_hashes": {
+        "CHANGES.rst": "429df4c007fbe98ef189c509da5923ab26b4e54289372e788edf1f23441dff87",
+        "CONTRIBUTING.md": "e6ea4f11f8e7fd91b3d8f3f4eb4f078fe7c15141c4da74fd620745ff052036ff",
+        "COPYRIGHT.txt": "fd07045537e3c92f609974a5ce72705c7a67d513506d61183cf44677c83d1301",
+        "LICENSE.txt": "3e671db11df687516cc1db5b3d65e4aa383eaca3c20cea3faf53a0f7335d0a3c",
+        "MANIFEST.in": "3f6e109b7f5709fc29e66fa045b966a0360bcad06c312a4b92f92609918dfa79",
+        "PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "README.rst": "ecbe8ae592eb94a909805be02534b7ff5b0267119604c62a7cc59a07b2ba7d47",
+        "setup.cfg": "645b5e086e941cef61a10d9d6fbc6845e9c1e987479e38aed391d8ccdbb10e90",
+        "setup.py": "2f5753785dcf381ee45deeb0d7e537d58857d4238233b5fa4688f02e8e2867c1",
+        "src/roman.egg-info/PKG-INFO": "0e5211394f4aa9e696e6ccdfc63d8f1d0e01baf0eb3af2347b3c50c27c2d84b9",
+        "src/roman.egg-info/SOURCES.txt": "7c94589162b03586f0ca70d16f64a8c7d5168b98fedc2a53eab8560118df3cbf",
+        "src/roman.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.egg-info/entry_points.txt": "d899dc52908c16fdabb77b88c681f87018ae40a053b56b77b7a651b66885d328",
+        "src/roman.egg-info/top_level.txt": "01d04a350ac77961d97b44080f7edb1fcb4e21671df714ce48161ea970380572",
+        "src/roman.egg-info/zip-safe": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+        "src/roman.py": "aed675927d9dd6149e62466c1f39a767b0e9448c044df6582873cc0a36cee6bc",
+        "src/tests.py": "9066cd44113a4e902a7f323e1136bc5ebf13dbd782a6750bf3932d1779326f08",
+        "tox.ini": "43ae2c7a5e13469b42d75d76afdc6d8d727f1d058aef7c10959ec2771bd575ce"
+      },
+      "wall_seconds": 63.211575667000005,
+      "agent_wall_seconds": 63.171556833,
+      "feedback_wall_seconds": 0.00593737600000388,
+      "tokens": {
+        "input_tokens": 30045,
+        "cached_input_tokens": 19968,
+        "output_tokens": 3088
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "shortuuid-length",
+      "arm": "atheris",
+      "final": {
+        "compatible": false,
+        "case_count": 39,
+        "passed": 37,
+        "failures": [
+          {
+            "case": {
+              "path": "encoded_length",
+              "args": [
+                31
+              ],
+              "constructor_args": [
+                "01"
+              ]
+            },
+            "compatible": false,
+            "expected": {
+              "value": 248
+            },
+            "actual": {
+              "value": 249
+            }
+          },
+          {
+            "case": {
+              "path": "encoded_length",
+              "args": [
+                31
+              ],
+              "constructor_args": [
+                "0123456789abcdef"
+              ]
+            },
+            "compatible": false,
+            "expected": {
+              "value": 62
+            },
+            "actual": {
+              "value": 63
+            }
+          }
+        ],
+        "wall_seconds": 0.001316500000001497
+      },
+      "final_hashes": {
+        "COPYING": "10b2b061be63a6c74a96e5a2c967425b066c5fb483b7c3880703347fcd2ee0c1",
+        "PKG-INFO": "76f39eb41b4bb36f8e36682178ff470d36153c9a49e6d451db0ae9e4a81f5819",
+        "README.md": "4d08f467c80da33fd0cc6df06bb3f9e498616b0759ed618169401f4532910d99",
+        "campaign_contract.json": "af33a9c85f6e3b8a22c222474eebc0e0a147d7c059fb15e191f77af02b4ed973",
+        "pyproject.toml": "2097f67a736fabf923e0c904b9dc72850deb320b7ced1608a98d7b0bc2d13c85",
+        "shortuuid/__init__.py": "2d6628c39f6c50333c33ad3d51aada087f96dbbb27e9171b141e35b677dafbcf",
+        "shortuuid/cli.py": "96505164cbc66f41473fdc974ebc5ca96271a6ac8262735eff4bb68c11dcad2b",
+        "shortuuid/django_fields.py": "25bc5a186e1d30fcfde35a467810326d8b0535a9eb2d1aaf205970df093c657a",
+        "shortuuid/main.py": "b72e04b3895d1eb34378c281027a4aa191ebed17bd4df92c317802366f8dffb1",
+        "shortuuid/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "shortuuid/test_shortuuid.py": "32e98f5baf54f9aa44496942b3c551e31d48722d34395acb07ed18fb8fdab465"
+      },
+      "wall_seconds": 54.7204505,
+      "agent_wall_seconds": 54.67687187499999,
+      "feedback_wall_seconds": 0.03671725000000947,
+      "tokens": {
+        "input_tokens": 31433,
+        "cached_input_tokens": 26112,
+        "output_tokens": 3051
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "shortuuid-length",
+      "arm": "blind_retry",
+      "final": {
+        "compatible": false,
+        "case_count": 39,
+        "passed": 37,
+        "failures": [
+          {
+            "case": {
+              "path": "encoded_length",
+              "args": [
+                31
+              ],
+              "constructor_args": [
+                "01"
+              ]
+            },
+            "compatible": false,
+            "expected": {
+              "value": 248
+            },
+            "actual": {
+              "value": 249
+            }
+          },
+          {
+            "case": {
+              "path": "encoded_length",
+              "args": [
+                31
+              ],
+              "constructor_args": [
+                "0123456789abcdef"
+              ]
+            },
+            "compatible": false,
+            "expected": {
+              "value": 62
+            },
+            "actual": {
+              "value": 63
+            }
+          }
+        ],
+        "wall_seconds": 0.001281375000004914
+      },
+      "final_hashes": {
+        "COPYING": "10b2b061be63a6c74a96e5a2c967425b066c5fb483b7c3880703347fcd2ee0c1",
+        "PKG-INFO": "76f39eb41b4bb36f8e36682178ff470d36153c9a49e6d451db0ae9e4a81f5819",
+        "README.md": "4d08f467c80da33fd0cc6df06bb3f9e498616b0759ed618169401f4532910d99",
+        "pyproject.toml": "2097f67a736fabf923e0c904b9dc72850deb320b7ced1608a98d7b0bc2d13c85",
+        "shortuuid/__init__.py": "2d6628c39f6c50333c33ad3d51aada087f96dbbb27e9171b141e35b677dafbcf",
+        "shortuuid/cli.py": "96505164cbc66f41473fdc974ebc5ca96271a6ac8262735eff4bb68c11dcad2b",
+        "shortuuid/django_fields.py": "25bc5a186e1d30fcfde35a467810326d8b0535a9eb2d1aaf205970df093c657a",
+        "shortuuid/main.py": "b1f939f05e8f245ad7ec88d7728d760ed15c6099f63087e8dd7fd5dd3d21d181",
+        "shortuuid/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "shortuuid/test_shortuuid.py": "32e98f5baf54f9aa44496942b3c551e31d48722d34395acb07ed18fb8fdab465"
+      },
+      "wall_seconds": 40.85417625000001,
+      "agent_wall_seconds": 40.846204292,
+      "feedback_wall_seconds": 0,
+      "tokens": {
+        "input_tokens": 30936,
+        "cached_input_tokens": 22016,
+        "output_tokens": 2988
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "shortuuid-length",
+      "arm": "cj",
+      "final": {
+        "compatible": false,
+        "case_count": 39,
+        "passed": 37,
+        "failures": [
+          {
+            "case": {
+              "path": "encoded_length",
+              "args": [
+                31
+              ],
+              "constructor_args": [
+                "01"
+              ]
+            },
+            "compatible": false,
+            "expected": {
+              "value": 248
+            },
+            "actual": {
+              "value": 249
+            }
+          },
+          {
+            "case": {
+              "path": "encoded_length",
+              "args": [
+                31
+              ],
+              "constructor_args": [
+                "0123456789abcdef"
+              ]
+            },
+            "compatible": false,
+            "expected": {
+              "value": 62
+            },
+            "actual": {
+              "value": 63
+            }
+          }
+        ],
+        "wall_seconds": 0.00172962500001006
+      },
+      "final_hashes": {
+        "COPYING": "10b2b061be63a6c74a96e5a2c967425b066c5fb483b7c3880703347fcd2ee0c1",
+        "PKG-INFO": "76f39eb41b4bb36f8e36682178ff470d36153c9a49e6d451db0ae9e4a81f5819",
+        "README.md": "4d08f467c80da33fd0cc6df06bb3f9e498616b0759ed618169401f4532910d99",
+        "campaign_contract.json": "af33a9c85f6e3b8a22c222474eebc0e0a147d7c059fb15e191f77af02b4ed973",
+        "pyproject.toml": "2097f67a736fabf923e0c904b9dc72850deb320b7ced1608a98d7b0bc2d13c85",
+        "shortuuid/__init__.py": "2d6628c39f6c50333c33ad3d51aada087f96dbbb27e9171b141e35b677dafbcf",
+        "shortuuid/cli.py": "96505164cbc66f41473fdc974ebc5ca96271a6ac8262735eff4bb68c11dcad2b",
+        "shortuuid/django_fields.py": "25bc5a186e1d30fcfde35a467810326d8b0535a9eb2d1aaf205970df093c657a",
+        "shortuuid/main.py": "b72e04b3895d1eb34378c281027a4aa191ebed17bd4df92c317802366f8dffb1",
+        "shortuuid/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "shortuuid/test_shortuuid.py": "32e98f5baf54f9aa44496942b3c551e31d48722d34395acb07ed18fb8fdab465"
+      },
+      "wall_seconds": 57.16448316699999,
+      "agent_wall_seconds": 57.10857783299999,
+      "feedback_wall_seconds": 0.04679612500000019,
+      "tokens": {
+        "input_tokens": 31426,
+        "cached_input_tokens": 26112,
+        "output_tokens": 3042
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "shortuuid-length",
+      "arm": "hypothesis",
+      "final": {
+        "compatible": true,
+        "case_count": 39,
+        "passed": 39,
+        "failures": [],
+        "wall_seconds": 0.0024604580000016085
+      },
+      "final_hashes": {
+        "COPYING": "10b2b061be63a6c74a96e5a2c967425b066c5fb483b7c3880703347fcd2ee0c1",
+        "PKG-INFO": "76f39eb41b4bb36f8e36682178ff470d36153c9a49e6d451db0ae9e4a81f5819",
+        "README.md": "4d08f467c80da33fd0cc6df06bb3f9e498616b0759ed618169401f4532910d99",
+        "campaign_contract.json": "af33a9c85f6e3b8a22c222474eebc0e0a147d7c059fb15e191f77af02b4ed973",
+        "pyproject.toml": "2097f67a736fabf923e0c904b9dc72850deb320b7ced1608a98d7b0bc2d13c85",
+        "shortuuid/__init__.py": "2d6628c39f6c50333c33ad3d51aada087f96dbbb27e9171b141e35b677dafbcf",
+        "shortuuid/cli.py": "96505164cbc66f41473fdc974ebc5ca96271a6ac8262735eff4bb68c11dcad2b",
+        "shortuuid/django_fields.py": "25bc5a186e1d30fcfde35a467810326d8b0535a9eb2d1aaf205970df093c657a",
+        "shortuuid/main.py": "aae2e82a458e76aeaf833b99135e143055bbafde92e4a21f113fa26f2d7b333f",
+        "shortuuid/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "shortuuid/test_shortuuid.py": "32e98f5baf54f9aa44496942b3c551e31d48722d34395acb07ed18fb8fdab465"
+      },
+      "wall_seconds": 43.840042665999995,
+      "agent_wall_seconds": 43.797969208,
+      "feedback_wall_seconds": 0.03286820800001067,
+      "tokens": {
+        "input_tokens": 31391,
+        "cached_input_tokens": 13824,
+        "output_tokens": 3257
+      },
+      "abstentions": 2,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "shortuuid-length",
+      "arm": "no_verifier",
+      "final": {
+        "compatible": false,
+        "case_count": 39,
+        "passed": 37,
+        "failures": [
+          {
+            "case": {
+              "path": "encoded_length",
+              "args": [
+                31
+              ],
+              "constructor_args": [
+                "01"
+              ]
+            },
+            "compatible": false,
+            "expected": {
+              "value": 248
+            },
+            "actual": {
+              "value": 249
+            }
+          },
+          {
+            "case": {
+              "path": "encoded_length",
+              "args": [
+                31
+              ],
+              "constructor_args": [
+                "0123456789abcdef"
+              ]
+            },
+            "compatible": false,
+            "expected": {
+              "value": 62
+            },
+            "actual": {
+              "value": 63
+            }
+          }
+        ],
+        "wall_seconds": 0.0023561249999914935
+      },
+      "final_hashes": {
+        "COPYING": "10b2b061be63a6c74a96e5a2c967425b066c5fb483b7c3880703347fcd2ee0c1",
+        "PKG-INFO": "76f39eb41b4bb36f8e36682178ff470d36153c9a49e6d451db0ae9e4a81f5819",
+        "README.md": "4d08f467c80da33fd0cc6df06bb3f9e498616b0759ed618169401f4532910d99",
+        "pyproject.toml": "2097f67a736fabf923e0c904b9dc72850deb320b7ced1608a98d7b0bc2d13c85",
+        "shortuuid/__init__.py": "2d6628c39f6c50333c33ad3d51aada087f96dbbb27e9171b141e35b677dafbcf",
+        "shortuuid/cli.py": "96505164cbc66f41473fdc974ebc5ca96271a6ac8262735eff4bb68c11dcad2b",
+        "shortuuid/django_fields.py": "25bc5a186e1d30fcfde35a467810326d8b0535a9eb2d1aaf205970df093c657a",
+        "shortuuid/main.py": "03956fbc71741b2051306aec7f1e0d6078950883793e9d2472083f64ab02efe2",
+        "shortuuid/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "shortuuid/test_shortuuid.py": "32e98f5baf54f9aa44496942b3c551e31d48722d34395acb07ed18fb8fdab465"
+      },
+      "wall_seconds": 57.28199025,
+      "agent_wall_seconds": 57.273885875,
+      "feedback_wall_seconds": 0,
+      "tokens": {
+        "input_tokens": 30939,
+        "cached_input_tokens": 17920,
+        "output_tokens": 3019
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    },
+    {
+      "task": "shortuuid-length",
+      "arm": "public_test",
+      "final": {
+        "compatible": true,
+        "case_count": 39,
+        "passed": 39,
+        "failures": [],
+        "wall_seconds": 0.0004720839999947657
+      },
+      "final_hashes": {
+        "COPYING": "10b2b061be63a6c74a96e5a2c967425b066c5fb483b7c3880703347fcd2ee0c1",
+        "PKG-INFO": "76f39eb41b4bb36f8e36682178ff470d36153c9a49e6d451db0ae9e4a81f5819",
+        "README.md": "4d08f467c80da33fd0cc6df06bb3f9e498616b0759ed618169401f4532910d99",
+        "pyproject.toml": "2097f67a736fabf923e0c904b9dc72850deb320b7ced1608a98d7b0bc2d13c85",
+        "shortuuid/__init__.py": "2d6628c39f6c50333c33ad3d51aada087f96dbbb27e9171b141e35b677dafbcf",
+        "shortuuid/cli.py": "96505164cbc66f41473fdc974ebc5ca96271a6ac8262735eff4bb68c11dcad2b",
+        "shortuuid/django_fields.py": "25bc5a186e1d30fcfde35a467810326d8b0535a9eb2d1aaf205970df093c657a",
+        "shortuuid/main.py": "d09f63b5b50fa57de86f5a943b46c4f0f04e170544d0e7cfda554ee2c1b38534",
+        "shortuuid/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "shortuuid/test_shortuuid.py": "32e98f5baf54f9aa44496942b3c551e31d48722d34395acb07ed18fb8fdab465"
+      },
+      "wall_seconds": 65.846948875,
+      "agent_wall_seconds": 65.837143583,
+      "feedback_wall_seconds": 0.004469957999987173,
+      "tokens": {
+        "input_tokens": 30909,
+        "cached_input_tokens": 19968,
+        "output_tokens": 3157
+      },
+      "abstentions": 0,
+      "budget": {
+        "attempts": 2,
+        "agent_wall_cap_seconds": 200,
+        "feedback_wall_cap_seconds": 24,
+        "token_cap": "output 6000/call requested; input source size identical at first call; actual usage recorded",
+        "matched_by": "same attempt count and per-stage wall caps; actual token totals not matched"
+      }
+    }
+  ],
+  "control_verdicts": [
+    {
+      "task": "inflection-acronym",
+      "state": "clean",
+      "engine": "cj",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "clean",
+      "engine": "hypothesis",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "clean",
+      "engine": "atheris",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "fault",
+      "engine": "cj",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "fault",
+      "engine": "hypothesis",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "inflection-acronym",
+      "state": "fault",
+      "engine": "atheris",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "clean",
+      "engine": "cj",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "clean",
+      "engine": "hypothesis",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "clean",
+      "engine": "atheris",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "fault",
+      "engine": "cj",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "fault",
+      "engine": "hypothesis",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "roman-subtractive",
+      "state": "fault",
+      "engine": "atheris",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "clean",
+      "engine": "cj",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "clean",
+      "engine": "hypothesis",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "clean",
+      "engine": "atheris",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "fault",
+      "engine": "cj",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "fault",
+      "engine": "hypothesis",
+      "verdict": "inconclusive"
+    },
+    {
+      "task": "shortuuid-length",
+      "state": "fault",
+      "engine": "atheris",
+      "verdict": "inconclusive"
+    }
+  ],
+  "branch_lane": [
+    {
+      "seed": 1,
+      "engine": "cj",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.01592020799999716,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    },
+    {
+      "seed": 1,
+      "engine": "hypothesis",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.015269666999998321,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    },
+    {
+      "seed": 1,
+      "engine": "atheris",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.01376429200000473,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    },
+    {
+      "seed": 2,
+      "engine": "cj",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.01406383399999811,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    },
+    {
+      "seed": 2,
+      "engine": "hypothesis",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.012885665999988305,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    },
+    {
+      "seed": 2,
+      "engine": "atheris",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.013557458000008182,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    },
+    {
+      "seed": 3,
+      "engine": "cj",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.012946124999999142,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    },
+    {
+      "seed": 3,
+      "engine": "hypothesis",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.013586708000005387,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    },
+    {
+      "seed": 3,
+      "engine": "atheris",
+      "max_calls": 256,
+      "wall_cap_seconds": 12,
+      "report": {
+        "returncode": 3,
+        "timed_out": false,
+        "stdout": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n",
+        "stderr": "",
+        "wall_seconds": 0.014263333000002376,
+        "verdict": "inconclusive",
+        "report": {
+          "admitted_calls": 0,
+          "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+          "calls": 0,
+          "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+          "diagnostics": [
+            {
+              "component": "sandbox",
+              "domain": "environment",
+              "impact": "blocking",
+              "kind": "launcher_failure",
+              "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+              "process": {
+                "exit_code": null,
+                "kind": "launch_failed",
+                "signal": null,
+                "signal_name": null
+              }
+            }
+          ],
+          "evaluated_oracles": 0,
+          "failure": null,
+          "process": {
+            "diagnostics": [
+              {
+                "component": "sandbox",
+                "domain": "environment",
+                "impact": "blocking",
+                "kind": "launcher_failure",
+                "message": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+                "process": {
+                  "exit_code": null,
+                  "kind": "launch_failed",
+                  "signal": null,
+                  "signal_name": null
+                }
+              }
+            ],
+            "duration_ms": 0,
+            "exit_code": null,
+            "memory_error": false,
+            "stderr": "execution source is outside the owned workspace: /tmp/cj-heldout-libraries-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+            "stdout": "",
+            "termination": {
+              "exit_code": null,
+              "kind": "launch_failed",
+              "signal": null,
+              "signal_name": null
+            },
+            "timed_out": false
+          },
+          "reason": "contract runtime did not produce a result",
+          "rejected_calls": 0,
+          "schema_version": 1,
+          "surfaces": [],
+          "verdict": "inconclusive"
+        },
+        "feedback": "{\n  \"admitted_calls\": 0,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 0,\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [\n    {\n      \"component\": \"sandbox\",\n      \"domain\": \"environment\",\n      \"impact\": \"blocking\",\n      \"kind\": \"launcher_failure\",\n      \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n      \"process\": {\n        \"exit_code\": null,\n        \"kind\": \"launch_failed\",\n        \"signal\": null,\n        \"signal_name\": null\n      }\n    }\n  ],\n  \"evaluated_oracles\": 0,\n  \"failure\": null,\n  \"process\": {\n    \"diagnostics\": [\n      {\n        \"component\": \"sandbox\",\n        \"domain\": \"environment\",\n        \"impact\": \"blocking\",\n        \"kind\": \"launcher_failure\",\n        \"message\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n        \"process\": {\n          \"exit_code\": null,\n          \"kind\": \"launch_failed\",\n          \"signal\": null,\n          \"signal_name\": null\n        }\n      }\n    ],\n    \"duration_ms\": 0,\n    \"exit_code\": null,\n    \"memory_error\": false,\n    \"stderr\": \"execution source is outside the owned workspace: <isolated-campaign>/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"stdout\": \"\",\n    \"termination\": {\n      \"exit_code\": null,\n      \"kind\": \"launch_failed\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"reason\": \"contract runtime did not produce a result\",\n  \"rejected_calls\": 0,\n  \"schema_version\": 1,\n  \"surfaces\": [],\n  \"verdict\": \"inconclusive\"\n}\n"
+      }
+    }
+  ],
+  "invocation_arms": [
+    "cj",
+    "hypothesis",
+    "atheris"
+  ],
+  "wall_seconds": 107.54695920900001,
+  "binary_sha256": "c22dfd754dc6debe39f07f51695d50673e5bf115e88d3c2ba37627283d788fb3",
+  "python": "3.9.6 (default, Nov 11 2024, 03:15:38) \n[Clang 16.0.0 (clang-1600.0.26.6)]",
+  "scope": "Authored seeded-fault full-library campaign; private scoring withheld from repair, not blind external validation."
+}

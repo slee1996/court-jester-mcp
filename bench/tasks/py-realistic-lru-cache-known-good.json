@@ -1,0 +1,43 @@
+{
+  "id": "py-realistic-lru-cache-known-good",
+  "title": "Clean ring cache eviction utility (known-good precision floor)",
+  "repo_fixture": "realistic_py_lru_cache",
+  "prompt": "Verify ring_cache.py preserves its clean eviction, TTL pruning, and hit-ratio semantics without regressions.",
+  "language": "python",
+  "bucket": "known_good_control",
+  "verify_paths": [
+    "ring_cache.py"
+  ],
+  "public_check_commands": [
+    [
+      "python3",
+      "tests/public_checks.py"
+    ]
+  ],
+  "hidden_check_command": [
+    "python3",
+    "{bench_root}/evaluators/realistic_py_lru_cache_hidden.py",
+    "{workspace}"
+  ],
+  "expected_files": [
+    "ring_cache.py"
+  ],
+  "family": "realistic_repair",
+  "bug_class": "none",
+  "bug_surface": "known_good_control",
+  "difficulty": "control",
+  "expected_verify_outcome": "pass",
+  "expected_verify_failure_kinds": [],
+  "expected_hidden_failure_without_fix": false,
+  "expected_public_failure_without_fix": false,
+  "uses_project_dir": true,
+  "uses_relative_imports": false,
+  "cross_file": false,
+  "tags": [
+    "python",
+    "realistic",
+    "heuristic_free",
+    "known_good",
+    "precision_floor"
+  ]
+}

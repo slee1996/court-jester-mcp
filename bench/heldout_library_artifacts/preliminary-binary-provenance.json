@@ -1,0 +1,7 @@
+{
+  "binary_sha256": "c22dfd754dc6debe39f07f51695d50673e5bf115e88d3c2ba37627283d788fb3",
+  "runtime_source_sha256": "c45565cf76cd45ace3665192912c401cfc7c6aefb02d7f4c872aa781445b0966",
+  "build": "Parent first integrated release build, includes pre-existing dirty source and new product implementations; not an unmodified release tag",
+  "remote_binary": "/tmp/cj-heldout-libraries-20261019/court-jester",
+  "agent_calls_from_this_worker_built_repo": false
+}

@@ -1,0 +1,42 @@
+{
+  "credential_values_recorded": false,
+  "local_executables": {
+    "codex": "/opt/homebrew/bin/codex",
+    "claude": "/Users/spencerlee/.local/bin/claude",
+    "omp": "/Users/spencerlee/.bun/bin/omp",
+    "opencode": null,
+    "aider": null,
+    "gemini": null
+  },
+  "remote_login_shell_executables": {
+    "codex": "/opt/homebrew/bin/codex",
+    "claude": "/Users/spencerlee/.local/bin/claude",
+    "omp": "/Users/spencerlee/.local/bin/omp"
+  },
+  "nonlogin_remote_path_note": "SSH default PATH initially exposed none of the agent CLIs; login-shell discovery located them.",
+  "configuration_models_inspected": [
+    "bench/models/codex-default.json",
+    "bench/models/claude-default.json",
+    "bench/models/actual-api-qwen3-14b.json",
+    "bench/models/actual-api-qwen3-vl-30b.json"
+  ],
+  "codex_login_status": "Logged in using ChatGPT",
+  "old_configured_model_probe": {
+    "model": "gpt-5.4",
+    "returncode": 1,
+    "reason": "The model is not supported when using Codex with a ChatGPT account."
+  },
+  "selected_live_probe": {
+    "model": "gpt-5.6-terra",
+    "returncode": 0,
+    "reply": "READY",
+    "usage": {
+      "input_tokens": 13501,
+      "cached_input_tokens": 6912,
+      "output_tokens": 5
+    }
+  },
+  "provider": "Actual Codex CLI authenticated subscription, not a replay, scripted gold patch, no-op, or simulated agent.",
+  "unrelated_gateway_warning": "Codex stderr also reported invalid-token OAuth metadata for a configured GHL MCP gateway. It did not prevent the selected provider handshake. No gateway credential value was inspected or recorded.",
+  "cost_limitation": "Subscription marginal dollar pricing is not exposed by this CLI. Actual per-call input/cached/output token counts are retained instead. Provider discovery and manual task authoring wall time were not stopwatch measured."
+}

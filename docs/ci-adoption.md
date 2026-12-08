@@ -76,6 +76,85 @@ Run `doctor` before a release or benchmark lane. It reports the selected profile
 
 For local readiness, use `court-jester doctor --language typescript --project-dir . --file src/index.ts --timeout-seconds 10`. It probes the runtime selected by the shared execution context (including project-local tools and TSX mode), and resolves Ruff/Biome with the same precedence as lint. A broken selected tool does not silently fall back to a different installation. Linter readiness requires a successful, nonempty version response; missing, broken, or timed-out optional linters are advisory. Local execution is trusted host execution, not network isolation. Ordinary doctor checks do not import the target. Add one selected/configured test file and `--probe-entrypoint` to check project imports and test completion; add `--runtime-profile isolated` to execute that probe through the normal Docker test runner. Isolated project path checks and image smoke alone do not prove entrypoint readiness. See [entrypoint readiness](repository-config.md#opt-in-entrypoint-readiness).
 
+### Exact engine capability smoke
+
+Doctor also attempts Hypothesis and Atheris in the selected Python environment,
+or Jazzer.js in the selected TypeScript environment. These use verification's
+managed harness launcher, including project virtualenv/uv and dependency-root
+resolution; isolated probes use only the selected image's installed packages.
+Each engine must import and invoke a synthetic callback successfully. Metadata,
+an executable on PATH, or exit zero without callback evidence is not readiness.
+The report retains engine/package version, actual interpreter executable/version,
+architecture, platform, environment prefixes where applicable, captured execution,
+and actionable unsupported reasons. Metadata discovered before a broken native
+import is reported separately and does not count as availability.
+
+Ruff/Biome remain version probes, not source checks. Missing, broken, timed-out,
+or ABI-incompatible optional tools are advisory, never successful capability
+checks. Require a capability explicitly to make its failure fail doctor:
+
+```sh
+court-jester doctor --language python --project-dir . \
+  --require-capability hypothesis --require-capability atheris \
+  --require-capability ruff --memory-mb 512
+court-jester doctor --language typescript --project-dir . \
+  --require-capability jazzer --require-capability biome --memory-mb 1024
+```
+
+`--require-capability` is repeatable and doctor-only; a capability for an
+unselected language is a usage error, not an ignored requirement. Runtime smoke
+keeps its 128 MB default; engine capability probes default to 256 MB. Explicit or
+configured memory/timeout limits override the corresponding defaults, and each
+managed probe has its own deadline. Missing Docker/image readiness skips
+dependent capability checks with availability unknown, rather than claiming an
+engine is absent or working.
+
+`probe_kind` distinguishes `runtime_smoke`, `version_smoke`, and
+`synthetic_engine_callback`. These do **not** load the application, certify TSX or
+framework loaders, establish function coverage, or prove correctness. Only an
+explicit `--probe-entrypoint` runs the selected application test/import path, and
+even that remains separate from coverage. Check `target_imports_checked`,
+`entrypoint_checked`, and `coverage_checked` rather than treating a green
+capability smoke as a behavioral result.
+
+### macOS ARM and Linux CI smoke recipes
+
+Run the isolated, deterministic missing/broken-engine regressions on both hosts:
+
+```sh
+cargo +1.86.0 test --locked --test readiness_test
+```
+
+For actual installed-engine callbacks, provision a compatible Python (this
+example uses Python 3.9) and real packages before starting the no-network probe:
+
+```sh
+python3.9 -m venv "$RUNNER_TEMP/cj-engines"
+"$RUNNER_TEMP/cj-engines/bin/python" -m pip install \
+  hypothesis==6.141.1 atheris==2.3.0 ruff
+COURT_JESTER_ENGINE_ENV="$RUNNER_TEMP/cj-engines" \
+  cargo +1.86.0 test --locked --test readiness_test \
+  installed_python_engines_invoke_real_callbacks -- --ignored
+```
+
+For Jazzer.js, put Node.js >=24 on PATH, install the real package in a disposable
+npm project, then run the explicit integration smoke:
+
+```sh
+mkdir -p "$RUNNER_TEMP/cj-jazzer"
+npm --prefix "$RUNNER_TEMP/cj-jazzer" install @jazzer.js/core @biomejs/biome
+COURT_JESTER_JAZZER_PROJECT="$RUNNER_TEMP/cj-jazzer" \
+  cargo +1.86.0 test --locked --test readiness_test \
+  installed_jazzer_invokes_a_real_callback -- --ignored
+```
+
+These are smoke recipes, not a claim that every interpreter/architecture has an
+engine wheel or native binding. Preserve setup failures as unsupported matrix
+cells. Stock Python/Node Docker images do not imply optional engines are
+installed; bake packages into a prebuilt image and pass its image override with
+`--runtime-profile isolated --require-capability ...` to measure that environment.
+Never substitute host availability for an isolated-image result.
+
 ## Authoritative tests, suppression, and reports
 
 Add `--test-file <PATH>` to run a caller-supplied authoritative stage. `--tests-only` makes that test the sole behavioral gate. Choose `--test-runner auto|node|bun|repo-native` for TypeScript.

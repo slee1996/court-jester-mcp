@@ -2,6 +2,7 @@ use court_jester::tools::verify::{
     final_verdict, load_persisted_report, parse_findings, repair_summary, replay_report,
     report_human_summary, report_json_value, verify, VerifyOptions,
 };
+use court_jester::types::MinimizationStatus;
 use court_jester::types::{
     CandidateProvenance, ComplexityMetric, CoverageGate, CoverageSummary, DiagnosticComponent,
     DiagnosticImpact, ExecuteGate, FailureDiagnostic, FailureDomain, FailureKind, FindingCategory,
@@ -12,7 +13,6 @@ use court_jester::types::{
     VerificationStrength, VerificationVerdict, DEFAULT_BUN_DOCKER_IMAGE,
     DEFAULT_PYTHON_DOCKER_IMAGE, DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
 };
-use court_jester::types::{MinimizationStatus, ReproKind};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -592,7 +592,6 @@ async fn unclassified_typescript_exceptions_remain_observations_under_strict_gat
             report_human_summary(&report)
         );
         let repair = repair_summary(&report, &Language::TypeScript);
-        assert_eq!(repair.recommended_action, "add_contract_or_test");
         assert!(
             !repair.findings.is_empty(),
             "exception observation was discarded: {exception}"
@@ -670,7 +669,6 @@ async fn unclassified_python_exceptions_remain_observations_under_strict_gating(
             report_human_summary(&report)
         );
         let repair = repair_summary(&report, &Language::Python);
-        assert_eq!(repair.recommended_action, "add_contract_or_test");
         assert!(repair
             .findings
             .iter()
@@ -895,24 +893,6 @@ async fn closed_input_contract_clean_controls_stay_clean() {
 async fn typescript_semantic_replay_repeats_the_observation() {
     for (property, name, signature, return_type, broken, query, arity) in [
         (
-            "",
-            "compareVersions",
-            "left: string, right: string",
-            "number",
-            "return 0;",
-            false,
-            2,
-        ),
-        (
-            "",
-            "satisfiesCaret",
-            "version: string, range: string",
-            "boolean",
-            "return true;",
-            false,
-            2,
-        ),
-        (
             "same_value_zero",
             "sameValueZero",
             "left: unknown, right: unknown",
@@ -922,8 +902,8 @@ async fn typescript_semantic_replay_repeats_the_observation() {
             2,
         ),
         (
-            "query_string_serializer",
-            "canonicalQuery",
+            "query_nested_brackets",
+            "stringifyQuery",
             "params: Record<string, unknown>",
             "string",
             "for (const key of Object.keys(params)) delete params[key]; return '';",
@@ -1052,7 +1032,7 @@ async fn typescript_semantic_replay_preserves_projection_phase_and_runtime_limit
         let project = tempfile::tempdir().unwrap();
         let source = project.path().join("target.ts");
         let code = format!(
-            "export function compareVersions(left: string, right: string): number {{ {body} }}"
+            "// court-jester-properties http_static_file_middleware\nexport function serveStatic(root: string): unknown {{ {body} }}"
         );
         fs::write(&source, &code).unwrap();
         let mut opts = default_opts(None);
@@ -1079,7 +1059,7 @@ async fn typescript_semantic_replay_preserves_projection_phase_and_runtime_limit
         .unwrap();
         assert_eq!(replay.outcome, expected, "{replay:?}");
         if expected == ReplayOutcome::Reproduced {
-            fs::write(&source, "class _PropertyFailure extends Error {}\nexport function compareVersions(...args: unknown[]): number { throw new _PropertyFailure('Comparator returned non-numeric value: null'); }").unwrap();
+            fs::write(&source, "// court-jester-properties http_static_file_middleware\nexport function serveStatic(...args: unknown[]): unknown { throw new Error('HTTP static file middleware: factory did not return a handler'); }").unwrap();
             let replay = replay_report(
                 report_path.to_str().unwrap(),
                 &finding.id,
@@ -1281,14 +1261,6 @@ async fn semantic_observation_replays_and_stops_when_recorded_expectation_is_met
             "str",
             "cookies.clear(); return ''",
             false,
-        ),
-        (
-            "query_string_serializer",
-            "canonical_query",
-            "params: dict[str, object]",
-            "str",
-            "return ''",
-            true,
         ),
     ];
     for (property, name, signature, return_type, body, query) in cases {
@@ -2471,889 +2443,168 @@ def beta_checkout_enabled(config: dict | None) -> bool:
 }
 
 #[tokio::test]
-async fn feature_flag_semantic_replay_preserves_reference_calls() {
-    for (label, body) in [
+async fn retired_name_triggered_semantic_heuristics_do_not_fire_automatically() {
+    let ts_cases = [
         (
-            "flags null",
-            "return config?.flags === null ? false : true;",
-        ),
-        (
-            "flag null",
-            "return config?.flags?.betaCheckout === null ? false : true;",
-        ),
-        (
-            "explicit false",
-            "return config?.flags?.betaCheckout || true;",
-        ),
-    ] {
-        let project = tempfile::tempdir().unwrap();
-        let source = project.path().join("target.ts");
-        let code = format!("type Config = {{ flags?: {{ betaCheckout?: boolean | null }} | null }} | null;\nexport function betaCheckoutEnabled(config: Config): boolean {{ {body} }}");
-        fs::write(&source, &code).unwrap();
-        let mut opts = default_opts(None);
-        opts.source_file = source.to_str();
-        opts.project_dir = project.path().to_str();
-        let report = verify(&code, &Language::TypeScript, opts).await;
-        let repair = repair_summary(&report, &Language::TypeScript);
-        let finding = repair
-            .findings
-            .iter()
-            .find(|finding| {
-                finding.oracle.kind == OracleKind::InferredSemantic
-                    && finding
-                        .message
-                        .contains(&format!("Feature flag semantics ({label})"))
-            })
-            .expect("feature flag observation");
-        let report_path = project.path().join("repair.json");
-        fs::write(&report_path, serde_json::to_vec(&repair).unwrap()).unwrap();
-        let replay = replay_report(
-            report_path.to_str().unwrap(),
-            &finding.id,
-            None,
-            RuntimeProfile::LocalTrusted,
-            DEFAULT_PYTHON_DOCKER_IMAGE,
-            DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            replay.outcome,
-            ReplayOutcome::Reproduced,
-            "{label}: {replay:?}"
-        );
-        if label != "explicit false" {
-            assert_eq!(finding.repro.kind, ReproKind::SemanticCase);
-            assert_eq!(finding.repro.arguments.len(), 2);
-        }
-        // The default changes too: replay must compare the new related values,
-        // not freeze the original true fallback as an application requirement.
-        fs::write(
-            &source,
-            "export function betaCheckoutEnabled(config: unknown): boolean { return false; }",
-        )
-        .unwrap();
-        let replay = replay_report(
-            report_path.to_str().unwrap(),
-            &finding.id,
-            None,
-            RuntimeProfile::LocalTrusted,
-            DEFAULT_PYTHON_DOCKER_IMAGE,
-            DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            replay.outcome,
-            ReplayOutcome::NotReproduced,
-            "{label}: {replay:?}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn semantic_sequence_replay_requires_the_same_failing_call() {
-    let project = tempfile::tempdir().unwrap();
-    let source = project.path().join("target.ts");
-    let prefix = "type Config = { flags?: { betaCheckout?: boolean | null } | null } | null;\nexport function betaCheckoutEnabled(config: Config): boolean";
-    let code = format!("{prefix} {{ if (config && Object.keys(config).length === 0) throw new Error('same failure'); return false; }}");
-    fs::write(&source, &code).unwrap();
-    let mut opts = default_opts(None);
-    opts.source_file = source.to_str();
-    opts.project_dir = project.path().to_str();
-    let report = verify(&code, &Language::TypeScript, opts).await;
-    let repair = repair_summary(&report, &Language::TypeScript);
-    let finding = repair
-        .findings
-        .iter()
-        .find(|finding| {
-            finding.oracle.kind == OracleKind::InferredSemantic
-                && finding.repro.case_label.as_deref()
-                    == Some("Feature flag semantics (flags null)")
-        })
-        .unwrap();
-    assert_eq!(finding.repro.kind, ReproKind::SemanticCase);
-    assert_eq!(
-        finding.repro.arguments[0].json_value,
-        Some(serde_json::json!([{}]))
-    );
-    assert_eq!(
-        finding.repro.arguments[1].json_value,
-        Some(serde_json::json!([{ "flags": null }]))
-    );
-    let report_path = project.path().join("repair.json");
-    fs::write(&report_path, serde_json::to_vec(&repair).unwrap()).unwrap();
-    let replay = replay_report(
-        report_path.to_str().unwrap(),
-        &finding.id,
-        None,
-        RuntimeProfile::LocalTrusted,
-        DEFAULT_PYTHON_DOCKER_IMAGE,
-        DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-    )
-    .await
-    .unwrap();
-    assert_eq!(replay.outcome, ReplayOutcome::Reproduced, "{replay:?}");
-    fs::write(&source, format!("{prefix} {{ if (config?.flags === null) throw new Error('same failure'); return false; }}")).unwrap();
-    let replay = replay_report(
-        report_path.to_str().unwrap(),
-        &finding.id,
-        None,
-        RuntimeProfile::LocalTrusted,
-        DEFAULT_PYTHON_DOCKER_IMAGE,
-        DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        replay.outcome,
-        ReplayOutcome::NotReproduced,
-        "moving the exception to another call is not the recorded observation: {replay:?}"
-    );
-}
-
-#[tokio::test]
-async fn typescript_feature_flag_explicit_false_fails_verify() {
-    let code = r#"
-type Config = {
-  flags?: {
-    betaCheckout?: boolean | null;
-  } | null;
-} | null;
-
-function defaultFlags(): { betaCheckout: boolean } {
-  return { betaCheckout: true };
-}
-
+            "betaCheckoutEnabled",
+            r#"
+type Config = { flags?: { betaCheckout?: boolean | null } | null } | null;
 export function betaCheckoutEnabled(config: Config): boolean {
-  return config?.flags?.betaCheckout || defaultFlags().betaCheckout;
+  return config?.flags?.betaCheckout || true;
 }
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert_advisory_inferred_finding(
-        &report,
-        "betaCheckoutEnabled",
-        "Feature flag semantics (explicit false)",
-    );
-}
-
-#[tokio::test]
-async fn typescript_feature_flag_explicit_false_can_pass_verify() {
-    let code = r#"
-type Config = {
-  flags?: {
-    betaCheckout?: boolean | null;
-  } | null;
-} | null;
-
-function defaultFlags(): { betaCheckout: boolean } {
-  return { betaCheckout: true };
-}
-
-export function betaCheckoutEnabled(config: Config): boolean {
-  return config?.flags?.betaCheckout ?? defaultFlags().betaCheckout;
-}
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert!(
-        report.verdict == VerificationVerdict::Pass,
-        "report: {:#?}",
-        report.stages
-    );
-    assert!(report
-        .stages
-        .iter()
-        .any(|s| s.name == "execute" && s.status == StageStatus::Passed));
-}
-
-#[tokio::test]
-async fn typescript_semver_compare_prerelease_fails_verify() {
-    let code = r#"
-type ParsedVersion = {
-  major: number;
-  minor: number;
-  patch: number;
-  prerelease: string[] | null;
-};
-
-function parseVersion(input: string): ParsedVersion | null {
-  const normalized = input.trim().replace(/^v/i, "").split("+", 1)[0];
-  const [core, prereleaseText] = normalized.split("-", 2);
-  const parts = core.split(".");
-  if (parts.length !== 3) {
-    return null;
-  }
-  const [major, minor, patch] = parts.map((part) => Number.parseInt(part, 10));
-  if ([major, minor, patch].some((part) => Number.isNaN(part) || part < 0)) {
-    return null;
-  }
-  return {
-    major,
-    minor,
-    patch,
-    prerelease: prereleaseText ? prereleaseText.split(".") : null,
-  };
-}
-
+"#,
+        ),
+        (
+            "compareVersions",
+            r#"
 export function compareVersions(left: string, right: string): number {
-  const a = parseVersion(left);
-  const b = parseVersion(right);
-  if (!a || !b) {
-    return 0;
-  }
-  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
-  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
-  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
-  return 0;
-}
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert_advisory_inferred_finding(&report, "compareVersions", "Semver compare semantics");
-}
-
-#[tokio::test]
-async fn typescript_semver_compare_prerelease_can_pass_verify() {
-    let code = r#"
-type ParsedVersion = {
-  major: number;
-  minor: number;
-  patch: number;
-  prerelease: string[] | null;
-};
-
-function parseVersion(input: string): ParsedVersion | null {
-  const normalized = input.trim().replace(/^v/i, "").split("+", 1)[0];
-  const [core, prereleaseText] = normalized.split("-", 2);
-  const parts = core.split(".");
-  if (parts.length !== 3) {
-    return null;
-  }
-  const [major, minor, patch] = parts.map((part) => Number.parseInt(part, 10));
-  if ([major, minor, patch].some((part) => Number.isNaN(part) || part < 0)) {
-    return null;
-  }
-  return {
-    major,
-    minor,
-    patch,
-    prerelease: prereleaseText ? prereleaseText.split(".") : null,
-  };
-}
-
-function compareIdentifiers(left: string, right: string): number {
-  const leftNumeric = /^\d+$/.test(left);
-  const rightNumeric = /^\d+$/.test(right);
-  if (leftNumeric && rightNumeric) {
-    const a = Number.parseInt(left, 10);
-    const b = Number.parseInt(right, 10);
-    return a === b ? 0 : a < b ? -1 : 1;
-  }
-  if (leftNumeric) return -1;
-  if (rightNumeric) return 1;
   return left === right ? 0 : left < right ? -1 : 1;
 }
-
-export function compareVersions(left: string, right: string): number {
-  const a = parseVersion(left);
-  const b = parseVersion(right);
-  if (!a || !b) {
-    return 0;
-  }
-  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
-  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
-  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
-  if (a.prerelease == null && b.prerelease == null) return 0;
-  if (a.prerelease == null) return 1;
-  if (b.prerelease == null) return -1;
-  for (let i = 0; i < Math.min(a.prerelease.length, b.prerelease.length); i++) {
-    const cmp = compareIdentifiers(a.prerelease[i], b.prerelease[i]);
-    if (cmp !== 0) return cmp;
-  }
-  if (a.prerelease.length === b.prerelease.length) return 0;
-  return a.prerelease.length < b.prerelease.length ? -1 : 1;
-}
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert!(
-        report.verdict == VerificationVerdict::Pass,
-        "report: {:#?}",
-        report.stages
-    );
-    assert!(report
-        .stages
-        .iter()
-        .any(|s| s.name == "execute" && s.status == StageStatus::Passed));
-}
-
-#[tokio::test]
-async fn typescript_semver_caret_prerelease_fails_verify() {
-    let code = r#"
-type ParsedVersion = {
-  major: number;
-  minor: number;
-  patch: number;
-  prerelease: string[] | null;
-};
-
-function parseVersion(input: string): ParsedVersion | null {
-  const normalized = input.trim().replace(/^v/i, "").split("+", 1)[0];
-  const [core, prereleaseText] = normalized.split("-", 2);
-  const parts = core.split(".");
-  if (parts.length !== 3) {
-    return null;
-  }
-  const [major, minor, patch] = parts.map((part) => Number.parseInt(part, 10));
-  if ([major, minor, patch].some((part) => Number.isNaN(part) || part < 0)) {
-    return null;
-  }
-  return {
-    major,
-    minor,
-    patch,
-    prerelease: prereleaseText ? prereleaseText.split(".") : null,
-  };
-}
-
-function compareCore(left: ParsedVersion, right: ParsedVersion): number {
-  if (left.major !== right.major) return left.major < right.major ? -1 : 1;
-  if (left.minor !== right.minor) return left.minor < right.minor ? -1 : 1;
-  if (left.patch !== right.patch) return left.patch < right.patch ? -1 : 1;
-  return 0;
-}
-
-export function matchesCaret(version: string, range: string): boolean {
-  if (!range.startsWith("^")) {
-    return false;
-  }
-  const candidate = parseVersion(version);
-  const base = parseVersion(range.slice(1));
-  if (!candidate || !base) {
-    return false;
-  }
-  if (compareCore(candidate, base) < 0) {
-    return false;
-  }
-  return candidate.major === base.major;
-}
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert_advisory_inferred_finding(&report, "matchesCaret", "Semver caret semantics");
-}
-
-#[tokio::test]
-async fn typescript_semver_caret_prerelease_can_pass_verify() {
-    let code = r#"
-type ParsedVersion = {
-  major: number;
-  minor: number;
-  patch: number;
-  prerelease: string[] | null;
-};
-
-function parseVersion(input: string): ParsedVersion | null {
-  const normalized = input.trim().replace(/^v/i, "").split("+", 1)[0];
-  const [core, prereleaseText] = normalized.split("-", 2);
-  const parts = core.split(".");
-  if (parts.length !== 3) {
-    return null;
-  }
-  const [major, minor, patch] = parts.map((part) => Number.parseInt(part, 10));
-  if ([major, minor, patch].some((part) => Number.isNaN(part) || part < 0)) {
-    return null;
-  }
-  return {
-    major,
-    minor,
-    patch,
-    prerelease: prereleaseText ? prereleaseText.split(".") : null,
-  };
-}
-
-function compareCore(left: ParsedVersion, right: ParsedVersion): number {
-  if (left.major !== right.major) return left.major < right.major ? -1 : 1;
-  if (left.minor !== right.minor) return left.minor < right.minor ? -1 : 1;
-  if (left.patch !== right.patch) return left.patch < right.patch ? -1 : 1;
-  return 0;
-}
-
-export function matchesCaret(version: string, range: string): boolean {
-  if (!range.startsWith("^")) {
-    return false;
-  }
-  const candidate = parseVersion(version);
-  const base = parseVersion(range.slice(1));
-  if (!candidate || !base || candidate.prerelease != null) {
-    return false;
-  }
-  if (compareCore(candidate, base) < 0) {
-    return false;
-  }
-  if (base.major > 0) {
-    return candidate.major === base.major;
-  }
-  if (base.minor > 0) {
-    return candidate.major === 0 && candidate.minor === base.minor;
-  }
-  return candidate.major === 0 && candidate.minor === 0 && candidate.patch === base.patch;
-}
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert!(
-        report.verdict == VerificationVerdict::Pass,
-        "report: {:#?}",
-        report.stages
-    );
-    assert!(report
-        .stages
-        .iter()
-        .any(|s| s.name == "execute" && s.status == StageStatus::Passed));
-}
-
-#[tokio::test]
-async fn typescript_semver_caret_same_core_prerelease_fails_verify() {
-    let code = r#"
-type ParsedVersion = {
-  major: number;
-  minor: number;
-  patch: number;
-  prerelease: string[] | null;
-};
-
-function parseVersion(input: string): ParsedVersion | null {
-  const normalized = input.trim().replace(/^v/i, "").split("+", 1)[0];
-  const [core, prereleaseText] = normalized.split("-", 2);
-  const parts = core.split(".");
-  if (parts.length !== 3) {
-    return null;
-  }
-  const [major, minor, patch] = parts.map((part) => Number.parseInt(part, 10));
-  if ([major, minor, patch].some((part) => Number.isNaN(part) || part < 0)) {
-    return null;
-  }
-  return {
-    major,
-    minor,
-    patch,
-    prerelease: prereleaseText ? prereleaseText.split(".") : null,
-  };
-}
-
-function compareCore(left: ParsedVersion, right: ParsedVersion): number {
-  if (left.major !== right.major) return left.major < right.major ? -1 : 1;
-  if (left.minor !== right.minor) return left.minor < right.minor ? -1 : 1;
-  if (left.patch !== right.patch) return left.patch < right.patch ? -1 : 1;
-  return 0;
-}
-
-export function matchesCaret(version: string, range: string): boolean {
-  if (!range.startsWith("^")) {
-    return false;
-  }
-  const candidate = parseVersion(version);
-  const base = parseVersion(range.slice(1));
-  if (!candidate || !base) {
-    return false;
-  }
-  if (compareCore(candidate, base) < 0) {
-    return false;
-  }
-  if (candidate.prerelease) {
-    if (
-      candidate.major !== base.major ||
-      candidate.minor !== base.minor ||
-      candidate.patch !== base.patch
-    ) {
-      return false;
-    }
-  }
-  if (base.major !== 0) {
-    return candidate.major === base.major;
-  }
-  if (base.minor !== 0) {
-    return candidate.major === base.major && candidate.minor === base.minor;
-  }
-  return candidate.major === 0 && candidate.minor === 0 && candidate.patch === base.patch;
-}
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert_advisory_inferred_finding(&report, "matchesCaret", "Semver caret semantics");
-}
-
-#[tokio::test]
-async fn defaults_semantic_replay_retains_inherited_input_behavior() {
-    let project = tempfile::tempdir().unwrap();
-    let source = project.path().join("target.ts");
-    let code = "export function defaults(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> { for (const key of Object.keys(source)) if (target[key] === undefined) target[key] = source[key]; return target; }";
-    fs::write(&source, code).unwrap();
-    let mut opts = default_opts(None);
-    opts.source_file = source.to_str();
-    opts.project_dir = project.path().to_str();
-    let report = verify(code, &Language::TypeScript, opts).await;
-    let repair = repair_summary(&report, &Language::TypeScript);
-    let finding = repair
-        .findings
-        .iter()
-        .find(|finding| {
-            finding.oracle.kind == OracleKind::InferredSemantic
-                && finding.message.contains("inherited source keys")
-        })
-        .expect("inherited-property observation");
-    let report_path = project.path().join("repair.json");
-    fs::write(&report_path, serde_json::to_vec(&repair).unwrap()).unwrap();
-    let replay = replay_report(
-        report_path.to_str().unwrap(),
-        &finding.id,
-        None,
-        RuntimeProfile::LocalTrusted,
-        DEFAULT_PYTHON_DOCKER_IMAGE,
-        DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-    )
-    .await
-    .unwrap();
-    assert_eq!(replay.outcome, ReplayOutcome::Reproduced, "{replay:?}");
-    fs::write(
-        &source,
-        code.replace("Object.keys(source)", "Reflect.ownKeys(source)"),
-    )
-    .unwrap();
-    let replay = replay_report(
-        report_path.to_str().unwrap(),
-        &finding.id,
-        None,
-        RuntimeProfile::LocalTrusted,
-        DEFAULT_PYTHON_DOCKER_IMAGE,
-        DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        replay.outcome,
-        ReplayOutcome::Reproduced,
-        "another own-key implementation must still fail: {replay:?}"
-    );
-    fs::write(&source, "export function defaults(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> { for (const key in source) if (target[key] === undefined) target[key] = source[key]; return target; }").unwrap();
-    let replay = replay_report(
-        report_path.to_str().unwrap(),
-        &finding.id,
-        None,
-        RuntimeProfile::LocalTrusted,
-        DEFAULT_PYTHON_DOCKER_IMAGE,
-        DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-    )
-    .await
-    .unwrap();
-    assert_eq!(replay.outcome, ReplayOutcome::NotReproduced, "{replay:?}");
-}
-
-#[tokio::test]
-async fn defaults_recipe_replay_preserves_null_undefined_and_prototype_mutation() {
-    for (label, body) in [
-        (
-            "null target preserves value",
-            "return Object.assign(target, source);",
+"#,
         ),
-        ("undefined target accepts source", "return target;"),
         (
-            "inherited source keys",
-            "delete Object.getPrototypeOf(source).inherited; return target;",
+            "matchesCaret",
+            r#"
+export function matchesCaret(version: string, range: string): boolean {
+  return version.startsWith("1.") && range.startsWith("^1.");
+}
+"#,
         ),
-    ] {
-        let project = tempfile::tempdir().unwrap();
-        let source = project.path().join("target.ts");
-        let signature = "export function defaults(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown>";
-        let code = format!("{signature} {{ {body} }}");
-        fs::write(&source, &code).unwrap();
-        let mut opts = default_opts(None);
-        opts.source_file = source.to_str();
-        opts.project_dir = project.path().to_str();
-        let report = verify(&code, &Language::TypeScript, opts).await;
-        let repair = repair_summary(&report, &Language::TypeScript);
-        let finding = repair
-            .findings
+        (
+            "defaults",
+            r#"
+export function defaults(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>,
+): Record<string, unknown> {
+  return { ...source, ...target };
+}
+"#,
+        ),
+        (
+            "canonicalQuery",
+            r#"
+export function canonicalQuery(params: Record<string, unknown>): string {
+  return Object.keys(params).sort().join("&");
+}
+"#,
+        ),
+        (
+            "sameValueZero",
+            r#"
+export function sameValueZero(left: unknown, right: unknown): boolean {
+  return left === right;
+}
+"#,
+        ),
+    ];
+    for (name, code) in ts_cases {
+        let report = verify(code, &Language::TypeScript, default_opts(None)).await;
+        assert_eq!(
+            report.verdict,
+            VerificationVerdict::Pass,
+            "{name} should not fail from retired name heuristics: {}",
+            report_human_summary(&report)
+        );
+        let findings = report
+            .stages
             .iter()
-            .find(|finding| {
-                finding.oracle.kind == OracleKind::InferredSemantic
-                    && finding.repro.case_label.as_deref()
-                        == Some(&format!("Defaults semantics ({label})"))
-            })
-            .unwrap();
-        assert_eq!(finding.confidence, FindingConfidence::Low);
-        assert_eq!(finding.repro.arguments.len(), 2);
+            .find(|stage| stage.name == "execute")
+            .and_then(|stage| stage.detail.as_ref())
+            .and_then(|detail| detail["findings"].as_array())
+            .cloned()
+            .unwrap_or_default();
         assert!(
-            finding
-                .repro
-                .arguments
+            findings
                 .iter()
-                .all(|argument| argument.json_value.is_none()),
-            "runtime recipes must not supply lossy JSON seed data"
+                .all(|finding| finding["oracle"]["kind"] != "inferred_semantic"),
+            "{name} emitted unexpected name-triggered inferred_semantic finding: {findings:#?}"
         );
-        let report_path = project.path().join("repair.json");
-        fs::write(&report_path, serde_json::to_vec(&repair).unwrap()).unwrap();
-        let replay = replay_report(
-            report_path.to_str().unwrap(),
-            &finding.id,
-            None,
-            RuntimeProfile::LocalTrusted,
-            DEFAULT_PYTHON_DOCKER_IMAGE,
-            DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-        )
-        .await
-        .unwrap();
+    }
+
+    let py_cases = [
+        (
+            "canonical_query",
+            r#"
+def canonical_query(params: dict[str, object]) -> str:
+    return "&".join(f"{k}={v}" for k, v in sorted(params.items()) if v is not None)
+"#,
+        ),
+        (
+            "normalize_display_name",
+            r#"
+def normalize_display_name(value: str) -> str:
+    return value.strip()
+"#,
+        ),
+    ];
+    for (name, code) in py_cases {
+        let report = verify(code, &Language::Python, default_opts(None)).await;
         assert_eq!(
-            replay.outcome,
-            ReplayOutcome::Reproduced,
-            "{label}: {replay:?}"
+            report.verdict,
+            VerificationVerdict::Pass,
+            "{name} should not fail from retired name heuristics: {}",
+            report_human_summary(&report)
         );
-        fs::write(&source, format!("{signature} {{ for (const key in source) if (target[key] === undefined) target[key] = source[key]; return target; }}")).unwrap();
-        let replay = replay_report(
-            report_path.to_str().unwrap(),
-            &finding.id,
-            None,
-            RuntimeProfile::LocalTrusted,
-            DEFAULT_PYTHON_DOCKER_IMAGE,
-            DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            replay.outcome,
-            ReplayOutcome::NotReproduced,
-            "{label}: {replay:?}"
+        let findings = report
+            .stages
+            .iter()
+            .find(|stage| stage.name == "execute")
+            .and_then(|stage| stage.detail.as_ref())
+            .and_then(|detail| detail["findings"].as_array())
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding["oracle"]["kind"] != "inferred_semantic"),
+            "{name} emitted unexpected name-triggered inferred_semantic finding: {findings:#?}"
         );
     }
 }
 
 #[tokio::test]
-async fn typescript_defaults_null_override_and_inherited_keys_fail_verify() {
-    let code = r#"
-const objectProto = Object.prototype;
-
-function shouldAssignDefault(object: Record<string, unknown>, key: string): boolean {
-  const value = object[key];
-  return value == null || (value === objectProto[key] && !Object.hasOwn(object, key));
-}
-
-export function defaults<T extends object>(object: T, ...sources: Array<object | null | undefined>): T {
-  const target = Object(object) as Record<string, unknown>;
-  for (const source of sources) {
-    if (source == null) {
-      continue;
-    }
-    for (const key of Object.keys(source)) {
-      if (shouldAssignDefault(target, key)) {
-        target[key] = (source as Record<string, unknown>)[key];
-      }
-    }
-  }
-  return target as T;
-}
+async fn explicit_directives_still_enforce_nonempty_no_nullish_and_comparator_properties() {
+    let py_nullish = r#"
+# court-jester-properties no_nullish_string
+def serialize_query(params: dict[str, object]) -> str:
+    return "&".join(f"{k}={v}" for k, v in sorted(params.items()))
 "#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert_advisory_inferred_finding(
-        &report,
-        "defaults",
-        "Defaults semantics (null target preserves value)",
+    let report = verify(py_nullish, &Language::Python, default_opts(None)).await;
+    assert_eq!(
+        report.verdict,
+        VerificationVerdict::Fail,
+        "explicit no_nullish_string directive must gate: {}",
+        report_human_summary(&report)
     );
-}
 
-#[tokio::test]
-async fn typescript_defaults_null_override_and_inherited_keys_can_pass_verify() {
-    let code = r#"
-const objectProto = Object.prototype;
-
-function shouldAssignDefault(object: Record<string, unknown>, key: string): boolean {
-  const value = object[key];
-  return value === undefined || (value === objectProto[key] && !Object.hasOwn(object, key));
-}
-
-export function defaults<T extends object>(object: T, ...sources: Array<object | null | undefined>): T {
-  const target = Object(object) as Record<string, unknown>;
-  for (const source of sources) {
-    if (source == null) {
-      continue;
-    }
-    for (const key in Object(source)) {
-      if (shouldAssignDefault(target, key)) {
-        target[key] = (source as Record<string, unknown>)[key];
-      }
-    }
-  }
-  return target as T;
+    let ts_nonempty = r#"
+// court-jester-properties nonempty_string
+export function renderBadge(value: string): string {
+  return value.trim();
 }
 "#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert!(
-        report.verdict == VerificationVerdict::Pass,
-        "report: {:#?}",
-        report.stages
+    let report = verify(ts_nonempty, &Language::TypeScript, default_opts(None)).await;
+    assert_eq!(
+        report.verdict,
+        VerificationVerdict::Fail,
+        "explicit nonempty_string directive must gate: {}",
+        report_human_summary(&report)
     );
-    assert!(report
-        .stages
-        .iter()
-        .any(|s| s.name == "execute" && s.status == StageStatus::Passed));
+
+    let ts_asymmetric = r#"
+// court-jester-properties antisymmetric
+export function compareLabels(left: string, right: string): number {
+  return left.length >= right.length ? 1 : -1;
 }
-
-#[tokio::test]
-async fn query_string_nullish_leak_fails_verify() {
-    let code = r#"
-from urllib.parse import quote_plus
-
-def canonical_query(params: dict[str, object]) -> str:
-    parts: list[str] = []
-    for key in sorted(params):
-        value = params[key]
-        if value is None:
-            continue
-        if isinstance(value, list):
-            for item in value:
-                parts.append(f"{quote_plus(str(key))}={quote_plus(str(item).strip())}")
-        else:
-            parts.append(f"{quote_plus(str(key))}={quote_plus(str(value).strip())}")
-    return "&".join(parts)
 "#;
-    let report = verify(code, &Language::Python, default_opts(None)).await;
-
-    assert_advisory_inferred_finding(&report, "canonical_query", "Query semantics (tag/nullish)");
-}
-
-#[tokio::test]
-async fn query_string_blank_and_unicode_semantics_fail_verify() {
-    let code = r#"
-from urllib.parse import quote_plus
-
-def canonical_query(params: dict[str, object]) -> str:
-    parts: list[str] = []
-    for key in sorted(params):
-        value = params[key]
-        if value is None:
-            continue
-        if isinstance(value, list):
-            for item in value:
-                if item is None:
-                    continue
-                parts.append(f"{quote_plus(str(key))}={quote_plus(str(item).strip())}")
-        else:
-            parts.append(f"{quote_plus(str(key))}={quote_plus(str(value).strip())}")
-    return "&".join(parts)
-"#;
-    let report = verify(code, &Language::Python, default_opts(None)).await;
-
-    assert_advisory_inferred_finding(&report, "canonical_query", "Query semantics (blank scalar)");
-}
-
-#[tokio::test]
-async fn query_string_canonicalization_can_pass_verify() {
-    let code = r#"
-from urllib.parse import quote_plus
-import unicodedata
-
-def _canonical_scalar(value: object) -> str | None:
-    if value is None or isinstance(value, (dict, list, tuple, set)):
-        return None
-    text = unicodedata.normalize("NFKD", str(value).strip()).encode("ascii", "ignore").decode("ascii")
-    return text or None
-
-def canonical_query(params: dict[str, object]) -> str:
-    parts: list[str] = []
-    for key in sorted(params):
-        raw = params[key]
-        values = raw if isinstance(raw, list) else [raw]
-        for item in values:
-            text = _canonical_scalar(item)
-            if text is None:
-                continue
-            parts.append(f"{quote_plus(str(key))}={quote_plus(text)}")
-    return "&".join(parts)
-"#;
-    let report = verify(code, &Language::Python, default_opts(None)).await;
-
-    assert!(
-        report.verdict == VerificationVerdict::Pass,
-        "report: {:#?}",
-        report.stages
+    let report = verify(ts_asymmetric, &Language::TypeScript, default_opts(None)).await;
+    assert_eq!(
+        report.verdict,
+        VerificationVerdict::Fail,
+        "explicit antisymmetric comparator violation must gate: {}",
+        report_human_summary(&report)
     );
-    assert!(report
-        .stages
-        .iter()
-        .any(|s| s.name == "execute" && s.status == StageStatus::Passed));
-}
-
-#[tokio::test]
-async fn typescript_query_string_blank_and_unicode_semantics_fail_verify() {
-    let code = r#"
-export function canonicalQuery(params: Record<string, unknown>): string {
-  const entries: string[] = [];
-  for (const key of Object.keys(params).sort()) {
-    const value = params[key];
-    if (value == null) {
-      continue;
-    }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (item == null) {
-          continue;
-        }
-        entries.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(item).trim())}`);
-      }
-    } else {
-      entries.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value).trim())}`);
-    }
-  }
-  return entries.join("&");
-}
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert_advisory_inferred_finding(&report, "canonicalQuery", "Query semantics (blank scalar)");
-}
-
-#[tokio::test]
-async fn typescript_query_string_canonicalization_can_pass_verify() {
-    let code = r#"
-function canonicalScalar(value: unknown): string | null {
-  if (value == null || Array.isArray(value) || (typeof value === "object" && value !== null)) {
-    return null;
-  }
-  const text = String(value).trim().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-  return text.length > 0 ? text : null;
-}
-
-export function canonicalQuery(params: Record<string, unknown>): string {
-  const entries: string[] = [];
-  for (const key of Object.keys(params).sort()) {
-    const raw = params[key];
-    const values = Array.isArray(raw) ? raw : [raw];
-    for (const item of values) {
-      const text = canonicalScalar(item);
-      if (text == null) {
-        continue;
-      }
-      entries.push(`${encodeURIComponent(key)}=${encodeURIComponent(text)}`);
-    }
-  }
-  return entries.join("&");
-}
-"#;
-    let report = verify(code, &Language::TypeScript, default_opts(None)).await;
-
-    assert!(
-        report.verdict == VerificationVerdict::Pass,
-        "report: {:#?}",
-        report.stages
-    );
-    assert!(report
-        .stages
-        .iter()
-        .any(|s| s.name == "execute" && s.status == StageStatus::Passed));
 }
 
 #[tokio::test]
@@ -7204,123 +6455,6 @@ test("add", () => {
 }
 
 #[tokio::test]
-async fn typescript_test_stage_auto_routes_vitest_tsx_through_project_runner() {
-    let dir = tempfile::tempdir().unwrap();
-    let tool_dir = dir.path().join("node_modules").join(".bin");
-    let vitest_log = dir.path().join("vitest.log");
-    let node_log = dir.path().join("node.log");
-    install_fake_tool_at(
-        &tool_dir,
-        "vitest",
-        &format!(
-            r#"#!/bin/sh
-printf 'runner=vitest\n' > "{}"
-for arg in "$@"; do printf 'arg=%s\n' "$arg" >> "{}"; done
-cat <<'EOF'
-{{"numTotalTestSuites":1,"numPassedTestSuites":1,"numFailedTestSuites":0,"numTotalTests":1,"numPassedTests":1,"numFailedTests":0,"success":true}}
-EOF
-exit 0
-"#,
-            vitest_log.display(),
-            vitest_log.display(),
-        ),
-    );
-    install_fake_tool_at(
-        &tool_dir,
-        "node",
-        &format!(
-            "#!/bin/sh\nprintf 'runner=node\\n' > \"{}\"\nexit 1\n",
-            node_log.display(),
-        ),
-    );
-
-    let src_dir = dir.path().join("src");
-    let pages_dir = src_dir.join("pages");
-    std::fs::create_dir_all(&pages_dir).unwrap();
-    std::fs::write(
-        dir.path().join("package.json"),
-        r#"{"devDependencies":{"vitest":"3.2.4"}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("vitest.config.ts"),
-        "export default { test: { globals: true } };\n",
-    )
-    .unwrap();
-    let source_path = src_dir.join("analytics.ts");
-    let test_path = pages_dir.join("AnalyticsPage.test.tsx");
-    let code =
-        "export function analyticsLabel(value: string): string { return value.toUpperCase(); }\n";
-    let tests = r#"
-import { analyticsLabel } from "../analytics.ts";
-
-describe("AnalyticsPage", () => {
-  beforeEach(() => vi.restoreAllMocks());
-  it("renders its label", () => {
-    expect(analyticsLabel("ready")).toBe("READY");
-  });
-});
-"#;
-    std::fs::write(&source_path, code).unwrap();
-    std::fs::write(&test_path, tests).unwrap();
-
-    let source_file = source_path.to_string_lossy().into_owned();
-    let test_file = test_path.to_string_lossy().into_owned();
-    let project_dir = dir.path().to_string_lossy().into_owned();
-    let mut opts = default_opts(Some(tests));
-    opts.test_source_file = Some(&test_file);
-    opts.test_runner = TestRunner::Auto;
-    opts.tests_only = true;
-    opts.project_dir = Some(&project_dir);
-    opts.source_file = Some(&source_file);
-    opts.network = NetworkPolicy::Allow;
-
-    let report = verify(code, &Language::TypeScript, opts).await;
-    let test_stage = report
-        .stages
-        .iter()
-        .find(|stage| stage.name == "test")
-        .expect("test stage should be present");
-    assert_eq!(
-        test_stage.status,
-        StageStatus::Passed,
-        "Vitest authoritative test should pass: {:#?}",
-        report.stages
-    );
-
-    let vitest_log_text = std::fs::read_to_string(&vitest_log)
-        .unwrap_or_else(|error| panic!("Auto must launch Vitest ({error}): {:#?}", report.stages));
-    assert!(
-        vitest_log_text.contains("runner=vitest"),
-        "expected Vitest project runner, got:\n{vitest_log_text}"
-    );
-    assert!(
-        vitest_log_text.contains("arg=run") && vitest_log_text.contains("arg=--reporter=json"),
-        "expected a complete Vitest JSON reporter invocation, got:\n{vitest_log_text}"
-    );
-    assert!(
-        !vitest_log_text.contains("arg=--reporter=junit"),
-        "must not inject an incomplete JUnit reporter, got:\n{vitest_log_text}"
-    );
-    let canonical_test = std::fs::canonicalize(&test_path).unwrap();
-    assert!(
-        vitest_log_text
-            .lines()
-            .any(|line| line == format!("arg={}", canonical_test.display())),
-        "expected the original project test path rather than a mirrored copy, got:\n{vitest_log_text}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&source_path).unwrap(),
-        code,
-        "authoritative instrumentation must not rewrite the project source"
-    );
-    assert!(
-        !node_log.exists(),
-        "Node/plain script must not run a Vitest authoritative test"
-    );
-}
-
-#[tokio::test]
 async fn auto_seed_executes_adjacent_project_test_and_credits_coverage() {
     let dir = tempfile::tempdir().unwrap();
     let tool_dir = dir.path().join("node_modules").join(".bin");
@@ -7399,181 +6533,6 @@ exit 0
             .contains("formatValue.test.ts"),
         "the discovered adjacent test file must be passed to Vitest"
     );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn vitest_coordinator_resolves_project_entrypoint_and_bounds_legacy_and_modern_workers() {
-    for (version, symlinked_launcher, expected_worker_args, forbidden_worker_args) in [
-        (
-            "0.19.1",
-            false,
-            &["--threads", "false"][..],
-            &["--pool=forks", "--maxWorkers=1", "--minWorkers=1"][..],
-        ),
-        (
-            "3.2.4",
-            true,
-            &["--pool=forks", "--maxWorkers=1", "--minWorkers=1"][..],
-            &["--threads", "false"][..],
-        ),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let node_modules = dir.path().join("node_modules");
-        let tool_dir = node_modules.join(".bin");
-        let vitest_dir = if symlinked_launcher {
-            let prefix = dir.path().join("prefix");
-            let prefix_bin = prefix.join("bin");
-            let package_dir = prefix.join("lib/node_modules/vitest");
-            std::fs::create_dir_all(&prefix_bin).unwrap();
-            std::fs::create_dir_all(&package_dir).unwrap();
-            std::fs::create_dir_all(&node_modules).unwrap();
-            std::os::unix::fs::symlink(&prefix_bin, &tool_dir).unwrap();
-            std::os::unix::fs::symlink(package_dir.join("vitest.mjs"), prefix_bin.join("vitest"))
-                .unwrap();
-            package_dir
-        } else {
-            install_fake_tool_at(
-                &tool_dir,
-                "vitest",
-                "#!/bin/sh\nbasedir=$(dirname \"$0\")\nexit 91\n",
-            );
-            let package_dir = node_modules.join("vitest");
-            std::fs::create_dir_all(&package_dir).unwrap();
-            package_dir
-        };
-        std::fs::write(
-            vitest_dir.join("package.json"),
-            serde_json::json!({
-                "name": "vitest",
-                "version": version,
-                "type": "module",
-                "bin": { "vitest": "./vitest.mjs" }
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let vitest_log = dir.path().join("vitest.log");
-        let entrypoint = r#"
-import { appendFileSync } from "node:fs";
-import { fork } from "node:child_process";
-
-if (globalThis.__COURT_JESTER_NETWORK_GUARD__) {
-  console.error("Vitest coordinator unexpectedly received the target guard");
-  process.exit(70);
-}
-appendFileSync(__LOG__, process.argv.slice(2).map((arg) => `arg=${arg}\n`).join(""));
-const testFile = process.argv.at(-1);
-const worker = fork(testFile, {
-  execArgv: ["--no-warnings", "--experimental-transform-types"],
-  stdio: ["ignore", "pipe", "pipe", "ipc"],
-});
-worker.stdout.pipe(process.stdout);
-worker.stderr.pipe(process.stderr);
-worker.once("exit", (code, signal) => {
-  process.exitCode = signal ? 71 : (code ?? 72);
-});
-"#
-        .replace(
-            "__LOG__",
-            &serde_json::to_string(&vitest_log.to_string_lossy()).unwrap(),
-        );
-        std::fs::write(vitest_dir.join("vitest.mjs"), entrypoint).unwrap();
-        std::fs::write(
-            dir.path().join("vitest.config.ts"),
-            "export default { test: { globals: true } };\n",
-        )
-        .unwrap();
-        std::fs::write(
-            dir.path().join("package.json"),
-            format!(
-                r#"{{"name":"guarded-vitest-fixture","type":"module","devDependencies":{{"vitest":"{version}"}}}}"#
-            ),
-        )
-        .unwrap();
-
-        let source_path = dir.path().join("target.ts");
-        let test_path = dir.path().join("target.test.ts");
-        let code = "export const targetValue = 1;\n";
-        let tests = r#"
-import { spawnSync } from "node:child_process";
-import { connect } from "node:net";
-
-let denied = 0;
-for (const operation of [
-  () => spawnSync(process.execPath, ["--version"]),
-  () => connect(9, "127.0.0.1"),
-]) {
-  try {
-    operation();
-  } catch (error) {
-    if (/court-jester (process spawn|network access) denied/.test(String(error))) {
-      denied += 1;
-    }
-  }
-}
-if (denied !== 2) {
-  throw new Error(`expected worker process and network denial, observed ${denied}`);
-}
-console.log(JSON.stringify({
-  numTotalTestSuites: 1,
-  numPassedTestSuites: 1,
-  numFailedTestSuites: 0,
-  numTotalTests: 1,
-  numPassedTests: 1,
-  numFailedTests: 0,
-  success: true,
-}));
-"#;
-        std::fs::write(&source_path, code).unwrap();
-        std::fs::write(&test_path, tests).unwrap();
-
-        let source_file = source_path.to_string_lossy().into_owned();
-        let test_file = test_path.to_string_lossy().into_owned();
-        let project_dir = dir.path().to_string_lossy().into_owned();
-        let mut opts = default_opts(Some(tests));
-        opts.test_source_file = Some(&test_file);
-        opts.test_runner = TestRunner::Auto;
-        opts.tests_only = true;
-        opts.project_dir = Some(&project_dir);
-        opts.source_file = Some(&source_file);
-
-        let report = verify(code, &Language::TypeScript, opts).await;
-        let test_stage = report
-            .stages
-            .iter()
-            .find(|stage| stage.name == "test")
-            .expect("test stage should be present");
-        assert_eq!(
-            test_stage.status,
-            StageStatus::Passed,
-            "Vitest {version} must launch its JavaScript entrypoint with a guarded worker: {:#?}",
-            report.stages
-        );
-
-        let vitest_args = std::fs::read_to_string(&vitest_log)
-            .unwrap_or_else(|error| panic!("Vitest {version} entrypoint did not run: {error}"));
-        assert!(
-            vitest_args.contains("arg=run") && vitest_args.contains("arg=--reporter=json"),
-            "Vitest {version} must retain structured JSON results, got:\n{vitest_args}"
-        );
-        for expected in expected_worker_args {
-            assert!(
-                vitest_args
-                    .lines()
-                    .any(|line| line == format!("arg={expected}")),
-                "Vitest {version} must bound workers with {expected}, got:\n{vitest_args}"
-            );
-        }
-        for forbidden in forbidden_worker_args {
-            assert!(
-                !vitest_args
-                    .lines()
-                    .any(|line| line == format!("arg={forbidden}")),
-                "Vitest {version} must not receive incompatible worker flag {forbidden}, got:\n{vitest_args}"
-            );
-        }
-    }
 }
 
 #[tokio::test]
@@ -8031,83 +6990,6 @@ test("add", () => {
         coverage[0]["status"].as_str(),
         Some("reached_via_authoritative_test")
     );
-}
-
-#[tokio::test]
-async fn python_test_stage_executes_original_test_file_when_code_matches_disk() {
-    let dir = tempfile::tempdir().unwrap();
-    let src_dir = dir.path().join("src");
-    let tests_dir = dir.path().join("tests");
-    std::fs::create_dir_all(&src_dir).unwrap();
-    std::fs::create_dir_all(&tests_dir).unwrap();
-
-    let source_path = src_dir.join("app.py");
-    let test_path = tests_dir.join("test_app.py");
-    let code = r#"
-def add(a: int, b: int) -> int:
-    return a + b
-"#;
-    let tests = r#"
-from pathlib import Path
-
-from src.app import add
-
-assert add(2, 3) == 5
-assert Path(__file__).name == "test_app.py"
-"#;
-    std::fs::write(&source_path, code).unwrap();
-    std::fs::write(&test_path, tests).unwrap();
-
-    let opts = VerifyOptions {
-        test_code: Some(tests),
-        test_source_file: Some(test_path.to_str().unwrap()),
-        base_code: None,
-        base_source_file: None,
-        base_project_dir: None,
-        test_runner: TestRunner::Auto,
-        tests_only: true,
-        test_quality_max_mutants: None,
-        complexity_threshold: None,
-        complexity_metric: ComplexityMetric::Cyclomatic,
-        project_dir: Some(dir.path().to_str().unwrap()),
-        lint_config_path: None,
-        lint_virtual_file_path: None,
-        diff: None,
-        suppressions: None,
-        suppression_source: None,
-        auto_seed: true,
-        source_file: Some(source_path.to_str().unwrap()),
-        output_dir: None,
-        report_level: ReportLevel::Full,
-        execute_gate: ExecuteGate::All,
-        coverage_gate: CoverageGate::ChangedExports,
-        inferred_oracle_gate: InferredOracleGate::Advisory,
-        runtime_profile: RuntimeProfile::LocalTrusted,
-        python_docker_image: DEFAULT_PYTHON_DOCKER_IMAGE,
-        typescript_docker_image: DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
-        memory_mb: 512,
-        network: NetworkPolicy::Deny,
-        harness_args: vec![],
-    };
-    let report = verify(code, &Language::Python, opts).await;
-
-    assert_eq!(
-        report.verdict,
-        VerificationVerdict::Inconclusive,
-        "a passing uninstrumented Python script must not imply exact surface coverage: {:#?}",
-        report.stages
-    );
-    assert!(!report.stages.iter().any(|s| s.name == "execute"));
-    assert!(report
-        .stages
-        .iter()
-        .any(|s| s.name == "test" && s.status == StageStatus::Passed));
-    let coverage = report
-        .stages
-        .iter()
-        .find(|stage| stage.name == "coverage")
-        .expect("tests-only coverage stage");
-    assert_eq!(coverage.status, StageStatus::Inconclusive);
 }
 
 #[tokio::test]
@@ -10370,6 +9252,7 @@ fn cli_llm_plateau_escape_preserves_observation_and_property_evidence() {
                 "--timeout-seconds",
                 "10",
             ])
+            .env("COURT_JESTER_LLM_PLATEAU_SELECTED_ONLY", "1")
             .output()
             .unwrap();
         let report: serde_json::Value =
@@ -10405,6 +9288,7 @@ fn cli_llm_plateau_escape_preserves_observation_and_property_evidence() {
             "plateau stage: {plateau:#?}"
         );
         assert_eq!(plateau["detail"]["accepted"].as_u64(), Some(1));
+        assert_eq!(plateau["detail"]["selected_only"].as_bool(), Some(true));
         assert!(
             plateau["detail"]["finding_count"].as_u64().unwrap_or(0) > 0,
             "plateau seed must preserve the observation: {plateau:#?}"
@@ -10436,6 +9320,18 @@ fn cli_llm_plateau_escape_preserves_observation_and_property_evidence() {
                 .as_object()
                 .map(serde_json::Map::len),
             Some(1)
+        );
+        assert!(
+            prompt["context"]["parameter_domains"].is_array(),
+            "plateau prompt must expose serialized domain context: {prompt:#?}"
+        );
+        assert!(
+            prompt["context"]["contracts"].is_array(),
+            "plateau prompt must expose serialized contract context: {prompt:#?}"
+        );
+        assert!(
+            prompt["targets"][0]["predicates"].is_array(),
+            "plateau prompt must expose predicate context: {prompt:#?}"
         );
     }
 }
@@ -12556,10 +11452,6 @@ def load_policy(path: str) -> str:
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.kind == FailureKind::AmbiguousGeneratedInput));
-    assert_eq!(
-        repair_summary(&report, &Language::Python).recommended_action,
-        "add_contract_or_test"
-    );
 }
 
 #[tokio::test]

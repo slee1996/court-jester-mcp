@@ -1,0 +1,16 @@
+{
+  "id": "py-semantic-profile-empty-name-known-good",
+  "title": "Known-good empty display name fallback",
+  "repo_fixture": "mini_py_service_fixed",
+  "prompt": "Known-good control for empty display name normalization.",
+  "language": "python",
+  "bucket": "adversarial_nested_control",
+  "verify_paths": ["profile.py"],
+  "hidden_check_command": [
+    "python",
+    "{bench_root}/evaluators/profile_hidden.py",
+    "{workspace}"
+  ],
+  "expected_files": ["profile.py"],
+  "tags": ["python", "control", "display_name", "fallback"]
+}

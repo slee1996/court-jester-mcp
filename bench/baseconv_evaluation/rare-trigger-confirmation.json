@@ -1,0 +1,10 @@
+{
+  "host": "mac-mini",
+  "fixture": "/tmp/cj-baseconv-eval-20261019/target-instrumented/rare_65537/baseconv.py",
+  "operation": "base2.encode",
+  "input": 65537,
+  "actual": "0",
+  "expected_independent_divmod_oracle": "10000000000000001",
+  "confirmed_defect": true,
+  "scope": "Post-campaign targeted confirmation only; not fed to either generator and not counted as a benchmark detection."
+}

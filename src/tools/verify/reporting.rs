@@ -1,16 +1,267 @@
 //! JSON and human report views, test-quality summaries, and report persistence.
 
 use super::report_text::{
-    clip_report_text, sanitize_report_text, sanitize_report_value, MAX_REPORT_MESSAGE_CHARS,
+    clip_report_text, sanitize_report_text, sanitize_report_value, strip_internal_protocol_lines,
+    MAX_REPORT_MESSAGE_CHARS,
 };
 use crate::types::{
-    Language, PersistedReport, ReportLevel, ReportMeta, StageStatus, VerificationReport,
-    VerificationStage, REPORT_SCHEMA_VERSION,
+    Language, PersistedReport, ReportLevel, ReportMeta, StageStatus, ToolProvenance,
+    VerificationFinding, VerificationReport, VerificationStage, VerificationVerdict,
+    REPORT_SCHEMA_VERSION,
 };
 use serde::Serialize;
 use std::fmt::Write as _;
 
 const MAX_MINIMAL_FINDINGS_PER_GROUP: usize = 16;
+const MAX_MINIMAL_LINT_DIAGNOSTICS: usize = 64;
+const MAX_MINIMAL_SAMPLE_INPUTS: usize = 3;
+
+fn resolved_tool_provenance(tool: &ToolProvenance) -> ToolProvenance {
+    if tool.is_empty() {
+        ToolProvenance::current()
+    } else {
+        tool.clone()
+    }
+}
+
+fn finding_function_name(finding: &serde_json::Value) -> &str {
+    finding
+        .pointer("/location/function")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            finding
+                .pointer("/repro/function")
+                .and_then(serde_json::Value::as_str)
+                .filter(|value| !value.is_empty())
+        })
+        .or_else(|| {
+            finding
+                .get("function")
+                .and_then(serde_json::Value::as_str)
+                .filter(|value| !value.is_empty())
+        })
+        .unwrap_or("<unknown>")
+}
+
+fn execute_severity_count(detail: &serde_json::Value, severity: &str) -> u64 {
+    if let Some(count) = detail
+        .pointer(&format!("/findings_summary/by_severity/{severity}"))
+        .and_then(serde_json::Value::as_u64)
+    {
+        return count;
+    }
+    if let Some(count) = detail
+        .get("finding_counts")
+        .and_then(|counts| counts.get(severity))
+        .and_then(serde_json::Value::as_u64)
+    {
+        return count;
+    }
+    detail
+        .get("findings")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| {
+                    item.get("severity").and_then(serde_json::Value::as_str) == Some(severity)
+                })
+                .count() as u64
+        })
+        .unwrap_or(0)
+}
+
+fn bounded_minimal_findings(raw: Option<&serde_json::Value>) -> (Vec<serde_json::Value>, usize) {
+    let Some(items) = raw.and_then(serde_json::Value::as_array) else {
+        return (Vec::new(), 0);
+    };
+    let parsed: Option<Vec<VerificationFinding>> = items
+        .iter()
+        .map(|item| serde_json::from_value::<VerificationFinding>(item.clone()).ok())
+        .collect();
+    let ordered: Vec<serde_json::Value> = if let Some(findings) = parsed {
+        let mut coalesced = super::coalesce_equivalent_findings(findings);
+        coalesced.sort_by_key(super::repair_priority);
+        coalesced
+            .into_iter()
+            .filter_map(|mut finding| {
+                finding.sample_inputs.truncate(MAX_MINIMAL_SAMPLE_INPUTS);
+                serde_json::to_value(finding).ok()
+            })
+            .collect()
+    } else {
+        items.clone()
+    };
+    let omitted = ordered.len().saturating_sub(MAX_MINIMAL_FINDINGS_PER_GROUP);
+    let kept = ordered
+        .into_iter()
+        .take(MAX_MINIMAL_FINDINGS_PER_GROUP)
+        .collect();
+    (kept, omitted)
+}
+
+fn coverage_functions(report: &VerificationReport) -> impl Iterator<Item = &serde_json::Value> {
+    report
+        .stages
+        .iter()
+        .filter(|stage| stage.name == "coverage")
+        .filter_map(|stage| stage.detail.as_ref()?.get("functions")?.as_array())
+        .flatten()
+}
+
+fn surface_action(status: &str) -> (&'static str, &'static str) {
+    match status {
+        "skipped_method" => (
+            "add_constructor_recipe",
+            "Provide a reviewed constructor/setup recipe and a contract that invokes this method.",
+        ),
+        "blocked_module_load" => (
+            "fix_module_load",
+            "Resolve the reported module-load blocker, then rerun checking for this callable.",
+        ),
+        "skipped_internal_helper" | "skipped_nested" | "skipped_private_name"
+        | "skipped_diff_filtered" => (
+            "none",
+            "Excluded from the selected callable scope; no behavioral checking is claimed.",
+        ),
+        _ => (
+            "add_reviewed_contract",
+            "Provide a reviewed contract with admitted inputs and an assertion, or an authoritative test that enters this callable.",
+        ),
+    }
+}
+
+/// Explain attributed callable checking without granting credit for a green test
+/// stage alone. Counts retain reached-only, skipped, blocked and no-input evidence
+/// separately; `CoverageSummary::behaviorally_checked` remains gate-scoped.
+pub fn behavioral_checking_summary(report: &VerificationReport) -> serde_json::Value {
+    let mut checked = 0usize;
+    let mut reached_only = 0usize;
+    let mut skipped = 0usize;
+    let mut blocked = 0usize;
+    let mut has_functions = false;
+    let mut affected = Vec::new();
+    for function in coverage_functions(report) {
+        has_functions = true;
+        let status = function
+            .get("status")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown");
+        if matches!(
+            status,
+            "checked_direct"
+                | "checked_via_factory"
+                | "checked_via_caller"
+                | "checked_via_authoritative_test"
+        ) {
+            checked += 1;
+            continue;
+        }
+        if status.starts_with("reached_") {
+            reached_only += 1;
+        } else if status.starts_with("skipped_") {
+            skipped += 1;
+        } else if status == "blocked_module_load" {
+            blocked += 1;
+        }
+        let (action, guidance) = surface_action(status);
+        affected.push(serde_json::json!({
+            "function": function.get("function"),
+            "line": function.get("line"),
+            "status": status,
+            "required": function.get("required").and_then(serde_json::Value::as_bool).unwrap_or(false),
+            "reason": function.get("reason"),
+            "recommended_action": action,
+            "guidance": guidance,
+        }));
+    }
+    // Reports produced before callable details were retained may have only
+    // counts. Do not fill missing credit from authoritative-test stage status.
+    if !has_functions {
+        checked = report.summary.coverage.behaviorally_checked;
+        reached_only = report.summary.coverage.reached_only;
+        skipped = report.summary.coverage.skipped;
+        blocked = report.summary.coverage.blocked;
+        for counts in report
+            .stages
+            .iter()
+            .filter(|stage| stage.name == "coverage")
+            .filter_map(|stage| stage.detail.as_ref()?.get("counts")?.as_object())
+        {
+            checked = counts
+                .iter()
+                .filter(|(key, _)| key.starts_with("checked_"))
+                .map(|(_, value)| value.as_u64().unwrap_or(0) as usize)
+                .sum();
+            reached_only = counts
+                .iter()
+                .filter(|(key, _)| key.starts_with("reached_"))
+                .map(|(_, value)| value.as_u64().unwrap_or(0) as usize)
+                .sum();
+            skipped = counts
+                .iter()
+                .filter(|(key, _)| key.starts_with("skipped_"))
+                .map(|(_, value)| value.as_u64().unwrap_or(0) as usize)
+                .sum();
+            blocked = counts
+                .get("blocked_module_load")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0) as usize;
+        }
+    }
+    let actionable = affected
+        .iter()
+        .any(|surface| surface["recommended_action"] != "none");
+    let no_inputs_reached = report.summary.coverage.no_inputs_reached;
+    let status = if checked == 0 {
+        "zero"
+    } else if actionable
+        || no_inputs_reached > 0
+        || report.summary.coverage.required > report.summary.coverage.behaviorally_checked
+    {
+        "partial"
+    } else {
+        "checked"
+    };
+    let (action, guidance) = if status == "checked" {
+        (
+            "none",
+            "Checking credit is limited to the attributed callable surfaces.",
+        )
+    } else if blocked > 0 {
+        surface_action("blocked_module_load")
+    } else if affected
+        .iter()
+        .any(|surface| surface["recommended_action"] == "add_constructor_recipe")
+    {
+        surface_action("skipped_method")
+    } else {
+        surface_action("reached_direct")
+    };
+    let message = if checked == 0 {
+        format!("Zero callable surfaces behaviorally checked; {reached_only} reached-only, {skipped} skipped, {blocked} module-load blocked, {no_inputs_reached} with no inputs reached. {guidance}")
+    } else {
+        format!("{checked} callable surfaces behaviorally checked; {reached_only} reached-only, {skipped} skipped, {blocked} module-load blocked, {no_inputs_reached} with no inputs reached. {guidance}")
+    };
+    serde_json::json!({
+        "status": status,
+        "reason": match status {
+            "zero" => "no_behavioral_checks",
+            "partial" => "unchecked_surfaces",
+            _ => "attributed_behavioral_checks",
+        },
+        "checked": checked,
+        "reached_only": reached_only,
+        "skipped": skipped,
+        "blocked": blocked,
+        "no_inputs_reached": no_inputs_reached,
+        "affected_surfaces": affected,
+        "recommended_action": action,
+        "guidance": guidance,
+        "message": message,
+    })
+}
 
 fn minimal_plan_counts(detail: &serde_json::Value) -> serde_json::Value {
     let plan = detail
@@ -59,8 +310,11 @@ fn minimal_stage_view(stage: &VerificationStage) -> serde_json::Value {
         "duration_ms": stage.duration_ms,
     });
     if let Some(message) = &stage.message {
-        value["message"] =
-            serde_json::Value::String(clip_report_text(message, MAX_REPORT_MESSAGE_CHARS));
+        let cleaned = strip_internal_protocol_lines(message);
+        if !cleaned.is_empty() {
+            value["message"] =
+                serde_json::Value::String(clip_report_text(&cleaned, MAX_REPORT_MESSAGE_CHARS));
+        }
     }
     if let Some(detail) = &stage.detail {
         let trimmed = match stage.name.as_str() {
@@ -76,6 +330,8 @@ fn minimal_stage_view(stage: &VerificationStage) -> serde_json::Value {
             })),
             "coverage" => Some(serde_json::json!({
                 "counts": detail.get("counts").cloned().unwrap_or(serde_json::json!({})),
+                "functions": detail.get("functions").cloned().unwrap_or_else(|| serde_json::json!([])),
+                "no_inputs_reached": detail.get("no_inputs_reached").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
                 "diff_scoped": detail.get("diff_scoped").cloned().unwrap_or(serde_json::Value::Null),
                 "seed_input_count": detail.get("seed_input_count").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
                 "seeded_functions": detail.get("seeded_functions").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
@@ -83,39 +339,40 @@ fn minimal_stage_view(stage: &VerificationStage) -> serde_json::Value {
                 "inferred_context_properties": detail.get("inferred_context_properties").cloned().unwrap_or_else(|| serde_json::json!({})),
                 "plan": minimal_plan_counts(detail),
             })),
-            "execute" => Some(serde_json::json!({
-                "runtime": detail.get("runtime").cloned().unwrap_or(serde_json::Value::Null),
-                "skipped": detail.get("skipped").cloned().unwrap_or(serde_json::Value::Bool(false)),
-                "reason": detail.get("reason").cloned().unwrap_or(serde_json::Value::Null),
-                "generated_cases": detail.get("generated_cases").cloned().unwrap_or(serde_json::Value::Null),
-                "valid_invocations": detail.get("valid_invocations").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
-                "evaluated_oracles": detail.get("evaluated_oracles").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
-                "no_inputs_reached": detail.get("no_inputs_reached").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
-                "findings": detail
-                    .get("findings")
-                    .and_then(|value| value.as_array())
-                    .map(|items| items.iter().take(MAX_MINIMAL_FINDINGS_PER_GROUP).cloned().collect::<Vec<_>>())
-                    .unwrap_or_default(),
-                "suppressed_findings": detail
-                    .get("suppressed_findings")
-                    .and_then(|value| value.as_array())
-                    .map(|items| items.iter().take(MAX_MINIMAL_FINDINGS_PER_GROUP).cloned().collect::<Vec<_>>())
-                    .unwrap_or_default(),
-                "findings_summary": detail.get("findings_summary").cloned().unwrap_or_else(|| serde_json::json!({})),
-                "plan": minimal_plan_counts(detail),
-                "findings_omitted": {
-                    "active": detail
-                        .get("findings")
-                        .and_then(|value| value.as_array())
-                        .map(|items| items.len().saturating_sub(MAX_MINIMAL_FINDINGS_PER_GROUP))
-                        .unwrap_or(0),
-                    "suppressed": detail
-                        .get("suppressed_findings")
-                        .and_then(|value| value.as_array())
-                        .map(|items| items.len().saturating_sub(MAX_MINIMAL_FINDINGS_PER_GROUP))
-                        .unwrap_or(0),
-                },
-            })),
+            // The reviewed contract protocol owns its replay and admitted-domain
+            // metadata; omit raw process stdout/stderr blobs in minimal views.
+            "contract" => {
+                let mut compact = detail.clone();
+                if let Some(object) = compact.as_object_mut() {
+                    object.remove("stdout");
+                    object.remove("stderr");
+                }
+                Some(compact)
+            }
+            "execute" => {
+                let (findings, active_omitted) = bounded_minimal_findings(detail.get("findings"));
+                let (suppressed_findings, suppressed_omitted) =
+                    bounded_minimal_findings(detail.get("suppressed_findings"));
+                let truncated = active_omitted > 0 || suppressed_omitted > 0;
+                Some(serde_json::json!({
+                    "runtime": detail.get("runtime").cloned().unwrap_or(serde_json::Value::Null),
+                    "skipped": detail.get("skipped").cloned().unwrap_or(serde_json::Value::Bool(false)),
+                    "reason": detail.get("reason").cloned().unwrap_or(serde_json::Value::Null),
+                    "generated_cases": detail.get("generated_cases").cloned().unwrap_or(serde_json::Value::Null),
+                    "valid_invocations": detail.get("valid_invocations").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
+                    "evaluated_oracles": detail.get("evaluated_oracles").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
+                    "no_inputs_reached": detail.get("no_inputs_reached").cloned().unwrap_or_else(|| serde_json::Value::from(0)),
+                    "findings": findings,
+                    "suppressed_findings": suppressed_findings,
+                    "findings_summary": detail.get("findings_summary").cloned().unwrap_or_else(|| serde_json::json!({})),
+                    "plan": minimal_plan_counts(detail),
+                    "truncated": truncated,
+                    "findings_omitted": {
+                        "active": active_omitted,
+                        "suppressed": suppressed_omitted,
+                    },
+                }))
+            }
             "test_quality" => Some(serde_json::json!({
                 "experimental": false,
                 "mode": "advisory",
@@ -127,12 +384,33 @@ fn minimal_stage_view(stage: &VerificationStage) -> serde_json::Value {
                 "planning_error": detail.get("planning_error").cloned().unwrap_or(serde_json::Value::Null),
                 "coupling_error": detail.get("coupling_error").cloned().unwrap_or(serde_json::Value::Null),
             })),
-            "lint" => Some(serde_json::json!({
-                "diagnostics": detail.get("diagnostics").cloned().unwrap_or_else(|| serde_json::json!([])),
-                "runner_diagnostics": detail.get("runner_diagnostics").cloned().unwrap_or_else(|| serde_json::json!([])),
-                "runner_failed": detail.get("runner_failed").cloned().unwrap_or(serde_json::Value::Bool(false)),
-                "unavailable": detail.get("unavailable").cloned().unwrap_or(serde_json::Value::Bool(false)),
-            })),
+            "lint" => {
+                let diagnostics = detail
+                    .get("diagnostics")
+                    .and_then(serde_json::Value::as_array);
+                let runner_diagnostics = detail
+                    .get("runner_diagnostics")
+                    .and_then(serde_json::Value::as_array);
+                let diagnostics_omitted = diagnostics
+                    .map(|items| items.len().saturating_sub(MAX_MINIMAL_LINT_DIAGNOSTICS))
+                    .unwrap_or(0);
+                let runner_omitted = runner_diagnostics
+                    .map(|items| items.len().saturating_sub(MAX_MINIMAL_LINT_DIAGNOSTICS))
+                    .unwrap_or(0);
+                Some(serde_json::json!({
+                    "diagnostics": diagnostics
+                        .map(|items| items.iter().take(MAX_MINIMAL_LINT_DIAGNOSTICS).cloned().collect::<Vec<_>>())
+                        .unwrap_or_default(),
+                    "runner_diagnostics": runner_diagnostics
+                        .map(|items| items.iter().take(MAX_MINIMAL_LINT_DIAGNOSTICS).cloned().collect::<Vec<_>>())
+                        .unwrap_or_default(),
+                    "diagnostics_omitted": diagnostics_omitted,
+                    "runner_diagnostics_omitted": runner_omitted,
+                    "truncated": diagnostics_omitted > 0 || runner_omitted > 0,
+                    "runner_failed": detail.get("runner_failed").cloned().unwrap_or(serde_json::Value::Bool(false)),
+                    "unavailable": detail.get("unavailable").cloned().unwrap_or(serde_json::Value::Bool(false)),
+                }))
+            }
             "portability" => Some(serde_json::json!({
                 "reason": detail.get("reason").cloned().unwrap_or(serde_json::Value::Null),
                 "failing_imports": detail.get("failing_imports").cloned().unwrap_or_else(|| serde_json::json!([])),
@@ -143,7 +421,11 @@ fn minimal_stage_view(stage: &VerificationStage) -> serde_json::Value {
                     "stderr": detail
                         .get("node_result")
                         .and_then(|node| node.get("stderr"))
-                        .cloned()
+                        .and_then(serde_json::Value::as_str)
+                        .map(|stderr| serde_json::Value::String(clip_report_text(
+                            &strip_internal_protocol_lines(stderr),
+                            MAX_REPORT_MESSAGE_CHARS,
+                        )))
                         .unwrap_or(serde_json::Value::Null),
                 }),
             })),
@@ -160,10 +442,11 @@ pub fn report_json_value(
     report: &VerificationReport,
     report_level: ReportLevel,
 ) -> serde_json::Value {
+    let tool = resolved_tool_provenance(&report.tool);
     let mut value = match report_level {
         ReportLevel::Minimal => serde_json::json!({
             "schema_version": report.schema_version,
-            "tool": report.tool,
+            "tool": tool,
             "candidate": report.candidate,
             "verdict": report.verdict,
             "strength": report.strength,
@@ -177,19 +460,24 @@ pub fn report_json_value(
                 .map(minimal_stage_view)
                 .collect::<Vec<_>>(),
         }),
-        ReportLevel::Full => serde_json::to_value(report).unwrap_or_else(|_| serde_json::json!({})),
+        ReportLevel::Full => {
+            let mut full = serde_json::to_value(report).unwrap_or_else(|_| serde_json::json!({}));
+            full["tool"] = serde_json::to_value(&tool).unwrap_or_else(|_| serde_json::json!({}));
+            full
+        }
     };
+    value["behavioral_checking"] = behavioral_checking_summary(report);
     sanitize_report_value(&mut value);
     value
 }
 
 fn clip_human(text: &str, limit: usize) -> String {
     let sanitized = sanitize_report_text(text);
-    let trimmed = sanitized.trim();
-    if trimmed.chars().count() <= limit {
-        return trimmed.to_string();
+    let collapsed = sanitized.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().count() <= limit {
+        return collapsed;
     }
-    let clipped: String = trimmed.chars().take(limit).collect();
+    let clipped: String = collapsed.chars().take(limit).collect();
     format!("{clipped}...")
 }
 
@@ -270,6 +558,28 @@ fn stage_status_text(status: StageStatus) -> &'static str {
 
 pub fn report_human_summary(report: &VerificationReport) -> String {
     let mut out = String::new();
+    let checking = behavioral_checking_summary(report);
+    if checking["status"] != "checked" {
+        let _ = writeln!(
+            out,
+            "Behavioral checking: {}",
+            clip_human(checking["message"].as_str().unwrap_or_default(), 1_000)
+        );
+        if let Some(surfaces) = checking["affected_surfaces"].as_array() {
+            for surface in surfaces {
+                let _ = writeln!(
+                    out,
+                    "  {}:{} [{}] -> {}",
+                    clip_human(surface["function"].as_str().unwrap_or("<unknown>"), 160),
+                    surface["line"].as_u64().unwrap_or(0),
+                    surface["status"].as_str().unwrap_or("unknown"),
+                    surface["recommended_action"]
+                        .as_str()
+                        .unwrap_or("add_reviewed_contract"),
+                );
+            }
+        }
+    }
     let _ = writeln!(out, "Overall: {:?} ({:?})", report.verdict, report.strength);
     if let Some(path) = &report.report_path {
         let _ = writeln!(out, "Report Path: {path}");
@@ -278,11 +588,13 @@ pub fn report_human_summary(report: &VerificationReport) -> String {
     let summary = &report.summary;
     let _ = writeln!(
         out,
-        "Coverage: {} analyzed, {} fuzzed, {} skipped, {} module-load blocked",
-        summary.functions_analyzed,
-        summary.functions_fuzzed,
-        summary.functions_skipped,
-        summary.functions_blocked_module_load
+        "Coverage: {} checked, {} reached-only, {} skipped, {} no-input surfaces, {} module-load blocked ({} analyzed)",
+        checking["checked"],
+        checking["reached_only"],
+        checking["skipped"],
+        checking["no_inputs_reached"],
+        checking["blocked"],
+        summary.functions_analyzed
     );
     let _ = writeln!(
         out,
@@ -312,9 +624,17 @@ pub fn report_human_summary(report: &VerificationReport) -> String {
                 diagnostic.kind,
                 diagnostic.component,
                 diagnostic.impact,
-                clip_human(&diagnostic.message, 160)
+                clip_human(&strip_internal_protocol_lines(&diagnostic.message), 160)
             );
         }
+    } else if report.verdict == VerificationVerdict::Inconclusive {
+        let fallback = checking["message"]
+            .as_str()
+            .filter(|message| !message.trim().is_empty())
+            .unwrap_or(
+                "Verification ended inconclusive without completing required behavioral checks.",
+            );
+        let _ = writeln!(out, "Inconclusive: {}", clip_human(fallback, 240));
     }
 
     let _ = writeln!(out);
@@ -323,17 +643,16 @@ pub fn report_human_summary(report: &VerificationReport) -> String {
         let mut extra = String::new();
         if let Some(detail) = &stage.detail {
             match stage.name.as_str() {
+                "contract" => {
+                    extra = format!(
+                        "valid_invocations={}, evaluated_oracles={}",
+                        human_number(detail, "valid_invocations"),
+                        human_number(detail, "evaluated_oracles"),
+                    );
+                }
                 "execute" => {
-                    let crash = detail
-                        .get("finding_counts")
-                        .and_then(|counts| counts.get("crash"))
-                        .and_then(|value| value.as_u64())
-                        .unwrap_or(0);
-                    let property = detail
-                        .get("finding_counts")
-                        .and_then(|counts| counts.get("property_violation"))
-                        .and_then(|value| value.as_u64())
-                        .unwrap_or(0);
+                    let crash = execute_severity_count(detail, "crash");
+                    let property = execute_severity_count(detail, "property_violation");
                     let no_inputs = human_number(detail, "no_inputs_reached");
                     extra = format!("crash={crash}, property={property}, no_inputs={no_inputs}");
                 }
@@ -371,14 +690,14 @@ pub fn report_human_summary(report: &VerificationReport) -> String {
                         .as_object()
                         .map(|obj| {
                             obj.iter()
-                                .filter(|(key, _)| {
-                                    !key.starts_with("checked_") && !key.starts_with("reached_")
-                                })
+                                .filter(|(key, _)| key.starts_with("skipped_"))
                                 .map(|(_, value)| value.as_u64().unwrap_or(0))
                                 .sum()
                         })
                         .unwrap_or(0);
-                    extra = format!("checked={checked}, factory={factory}, reached={reached}, skipped={skipped}");
+                    let blocked = human_number(&counts, "blocked_module_load");
+                    let no_inputs = human_number(detail, "no_inputs_reached");
+                    extra = format!("checked={checked}, factory={factory}, reached_only={reached}, skipped={skipped}, blocked={blocked}, no_inputs={no_inputs}");
                 }
                 "test_quality" => {
                     let quality = test_quality_summary(report).unwrap_or_default();
@@ -422,26 +741,32 @@ pub fn report_human_summary(report: &VerificationReport) -> String {
                 _ => {}
             }
         }
+        let status = if stage.name == "coverage"
+            && stage.status == StageStatus::Passed
+            && checking["status"] == "zero"
+        {
+            "NOT_CHECKED"
+        } else {
+            stage_status_text(stage.status)
+        };
         let _ = if extra.is_empty() {
             writeln!(
                 out,
                 "  {:<12} {:<4} {:>5} ms",
-                stage.name,
-                stage_status_text(stage.status),
-                stage.duration_ms
+                stage.name, status, stage.duration_ms
             )
         } else {
             writeln!(
                 out,
                 "  {:<12} {:<4} {:>5} ms  {}",
-                stage.name,
-                stage_status_text(stage.status),
-                stage.duration_ms,
-                extra
+                stage.name, status, stage.duration_ms, extra
             )
         };
         if let Some(message) = &stage.message {
-            let _ = writeln!(out, "    {}", clip_human(message, 160));
+            let cleaned = strip_internal_protocol_lines(message);
+            if !cleaned.is_empty() {
+                let _ = writeln!(out, "    {}", clip_human(&cleaned, 160));
+            }
         }
     }
 
@@ -501,26 +826,38 @@ pub fn report_human_summary(report: &VerificationReport) -> String {
                 let _ = writeln!(out);
                 let _ = writeln!(out, "Top Execute Findings:");
                 for (idx, failure) in failures.iter().take(5).enumerate() {
-                    let function = failure
-                        .get("function")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or("<unknown>");
+                    let function = finding_function_name(failure);
                     let severity = failure
                         .get("severity")
                         .and_then(|value| value.as_str())
                         .unwrap_or("unknown");
+                    let occurrences = failure
+                        .get("occurrences")
+                        .and_then(|value| value.as_u64())
+                        .unwrap_or(1);
                     let message = failure
                         .get("message")
                         .and_then(|value| value.as_str())
                         .unwrap_or("");
-                    let _ = writeln!(
-                        out,
-                        "  {}. {} [{}] {}",
-                        idx + 1,
-                        function,
-                        severity,
-                        clip_human(message, 140)
-                    );
+                    if occurrences > 1 {
+                        let _ = writeln!(
+                            out,
+                            "  {}. {} [{}] ({occurrences}x) {}",
+                            idx + 1,
+                            function,
+                            severity,
+                            clip_human(message, 140)
+                        );
+                    } else {
+                        let _ = writeln!(
+                            out,
+                            "  {}. {} [{}] {}",
+                            idx + 1,
+                            function,
+                            severity,
+                            clip_human(message, 140)
+                        );
+                    }
                 }
             }
         }
@@ -582,7 +919,7 @@ pub(super) fn write_report(
 
     let persisted = PersistedReport {
         schema_version: REPORT_SCHEMA_VERSION,
-        tool: report.tool.clone(),
+        tool: resolved_tool_provenance(&report.tool),
         candidate: report.candidate.clone(),
         meta: ReportMeta {
             source_file: source_file.map(|s| s.to_string()),
@@ -630,6 +967,7 @@ pub(super) fn write_report(
     let path = std::path::Path::new(output_dir).join(&filename);
 
     let mut json_value = serde_json::to_value(&persisted).ok()?;
+    json_value["behavioral_checking"] = behavioral_checking_summary(report);
     set_repro_commands(&mut json_value, path.to_string_lossy().as_ref());
     sanitize_report_value(&mut json_value);
 

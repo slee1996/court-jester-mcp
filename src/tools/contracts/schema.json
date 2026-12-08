@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://court-jester.dev/schemas/callable-contract-v1.json",
+  "title": "Court Jester reviewed callable contract v1",
+  "type": "object",
+  "required": ["schema_version", "approved", "callables"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "approved": {"type": "boolean", "description": "Execution requires explicit true after human review."},
+    "source_sha256": {"type": "string"},
+    "callables": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/callable"}}
+  },
+  "$defs": {
+    "path": {"type": "string", "pattern": "^[^_\\W]\\w*(\\.[^_\\W]\\w*)*$"},
+    "bound": {"oneOf": [{"type": "integer"}, {"type": "string", "pattern": "^-?[0-9]+$"}]},
+    "domain": {
+      "oneOf": [
+        {"type": "object", "required": ["type"], "properties": {"type": {"const": "integer"}, "min": {"$ref": "#/$defs/bound"}, "max": {"$ref": "#/$defs/bound"}}, "additionalProperties": false},
+        {"type": "object", "required": ["type"], "properties": {"type": {"const": "string"}, "alphabet": {"type": "string"}, "min_size": {"type": "integer", "minimum": 0}, "max_size": {"type": "integer", "minimum": 0, "maximum": 100000}}, "additionalProperties": false},
+        {"type": "object", "required": ["type", "items"], "properties": {"type": {"const": "array"}, "items": {"$ref": "#/$defs/domain"}, "min_size": {"type": "integer", "minimum": 0}, "max_size": {"type": "integer", "minimum": 0, "maximum": 100000}}, "additionalProperties": false},
+        {"type": "object", "required": ["type", "properties"], "properties": {"type": {"const": "object"}, "properties": {"type": "object", "additionalProperties": {"$ref": "#/$defs/domain"}}}, "additionalProperties": false},
+        {"type": "object", "required": ["type", "values"], "properties": {"type": {"const": "enum"}, "values": {"type": "array", "minItems": 1}}, "additionalProperties": false},
+        {"type": "object", "required": ["type"], "properties": {"type": {"enum": ["boolean", "null"]}}, "additionalProperties": false}
+      ]
+    },
+    "constructor": {"type": "object", "required": ["path"], "properties": {"path": {"$ref": "#/$defs/path"}, "args": {"type": "array"}, "kwargs": {"type": "object"}}, "additionalProperties": false},
+    "expected": {"oneOf": [
+      {"type": "object", "required": ["value"], "properties": {"value": {}}, "additionalProperties": false},
+      {"type": "object", "required": ["error"], "properties": {"error": {"type": "object", "required": ["type", "message"], "properties": {"type": {"type": "string"}, "message": {"type": "string"}}, "additionalProperties": false}}, "additionalProperties": false}
+    ]},
+    "oracle": {"oneOf": [
+      {"type": "object", "required": ["kind"], "properties": {"kind": {"enum": ["examples", "differential"]}}, "additionalProperties": false},
+      {"type": "object", "required": ["kind", "value"], "properties": {"kind": {"const": "equals"}, "value": {}}, "additionalProperties": false},
+      {"type": "object", "required": ["kind", "inverse"], "properties": {"kind": {"const": "round_trip"}, "inverse": {"$ref": "#/$defs/path"}, "argument": {"type": "integer", "minimum": 0}}, "additionalProperties": false},
+      {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"const": "predicate"}, "path": {"$ref": "#/$defs/path"}}, "additionalProperties": false}
+    ]},
+    "callable": {"type": "object", "required": ["path", "domains", "oracle"], "properties": {
+      "path": {"$ref": "#/$defs/path"}, "constructor": {"$ref": "#/$defs/constructor"},
+      "domains": {"type": "array", "items": {"$ref": "#/$defs/domain"}}, "oracle": {"$ref": "#/$defs/oracle"},
+      "examples": {"type": "array", "items": {"type": "object", "required": ["args", "expected"], "properties": {"args": {"type": "array"}, "expected": {"$ref": "#/$defs/expected"}}, "additionalProperties": false}},
+      "parameters": {"type": "array", "items": {"type": "string"}}, "review_notes": {"type": "array", "items": {"type": "string"}},
+      "constructor_context": {"type": "object", "required": ["class_path", "source_expression"], "properties": {"class_path": {"type": "string"}, "source_expression": {"type": "string"}}, "additionalProperties": false}
+    }, "additionalProperties": false}
+  }
+}

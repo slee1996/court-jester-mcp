@@ -1,6 +1,6 @@
 # Repository configuration
 
-`verify`, `ci`, and `doctor` discover `.court-jester.json` or accept an explicit `--repo-config PATH`. Configuration is JSON, versioned, and rejects unknown fields. It is separate from `--config-path`, which selects Ruff/Biome configuration.
+`verify`, `ci`, `doctor`, and `contract init|run` discover `.court-jester.json` or accept an explicit `--repo-config PATH`. Configuration is JSON, versioned, and rejects unknown fields. It is separate from `--config-path`, which selects Ruff/Biome configuration, and from a reviewed callable contract's JSON schema.
 
 ```json
 {
@@ -22,6 +22,33 @@ court-jester verify --repo-config .court-jester.json --file src/profile.py --lan
 ```
 
 Supported `defaults` fields are `timeout_seconds`, `memory_mb`, `runtime_profile`, `test_runner`, `coverage_gate`, `execute_gate`, `inferred_oracle_gate`, `test_files`, and `suppressions_file`. Scalar options use the same values and validation as their corresponding CLI flags. Numeric budgets must be positive and within CLI limits. `test_files` is an array of strings; `suppressions_file` is a path string.
+
+Reviewed callable execution adds `contract_file`, `contract_engine`,
+`contract_seed`, and `contract_max_calls` to `defaults`. These apply to
+`verify` and `contract`, not CI/doctor, and map to `--contract-file`, `--engine`,
+`--seed`, and `--max-calls`. The contract path is relative to the configuration
+directory. CLI overrides retain invocation-directory path semantics. Choosing
+a contract never approves it: the artifact itself must contain
+`schema_version: 1` and explicitly reviewed `approved: true`.
+
+```json
+{
+  "schema_version": 1,
+  "defaults": {
+    "contract_file": "contracts/compatibility.json",
+    "contract_engine": "hypothesis",
+    "contract_seed": 1,
+    "contract_max_calls": 1000,
+    "timeout_seconds": 30
+  }
+}
+```
+
+Use `court-jester contract run --file library.py --language python --show-config`
+to inspect selection without importing source or starting an engine. The
+configured engine still has to be available in the resolved project interpreter.
+See [reviewed callable contracts](signature-contract-bets.md#reviewed-callable-contracts-2026-10-19)
+for generation, review, structured domains, differential references and replay.
 
 Precedence is built-in defaults, then repository defaults, then explicit CLI flags. An explicit `--test-file` list replaces the configured list rather than appending to it. Invalid scalar defaults are rejected even when overridden, so a typo does not remain hidden until the next invocation.
 
@@ -69,7 +96,7 @@ CI and direct verification both load the selected suppression file, reject missi
 
 Suppression files are JSON objects with an optional `rules` array. Each rule accepts only `path`, `stage`, `function`, `severity`, `error_type`, and `reason`. Selectors are combined; strings must be nonempty and each rule needs at least one selector. `stage` is `execute`, `complexity`, or `portability`; severity is `crash`, `property_violation`, `behavioral_regression`, or `infrastructure`. Unknown fields and invalid types are errors, not ignored rules. `{}` and `{"rules":[]}` explicitly select no suppressions; an empty rule `{}` is rejected. A deliberately broad rule can still name a stage. `reason` matches the finding's reason; it is not a free-form justification field. Library verification also rejects invalid suppression data with an inconclusive configuration report before executing source or tests.
 
-Discovery starts at `--project-dir` when supplied and checks only that directory. Otherwise `verify` and doctor with `--file` start at the target file's directory; CI and doctor without a target start at the invocation directory. Within a Git repository, discovery walks up to the nearest Git root, inclusively, and chooses the nearest configuration without merging parent files. Without a Git root, it checks only the starting directory. It never searches above the Git root. Git worktree `.git` files are also boundaries.
+Discovery starts at `--project-dir` when supplied and checks only that directory. Otherwise `verify`, `contract`, and doctor with `--file` start at the target file's directory; CI and doctor without a target start at the invocation directory. Within a Git repository, discovery walks up to the nearest Git root, inclusively, and chooses the nearest configuration without merging parent files. Without a Git root, it checks only the starting directory. It never searches above the Git root. Git worktree `.git` files are also boundaries.
 
 Use `--no-repo-config` to bypass discovery, including a malformed discovered config. It conflicts with `--repo-config`. Invalid discovered files produce errors rather than silently falling back to another config.
 

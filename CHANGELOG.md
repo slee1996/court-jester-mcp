@@ -4,6 +4,64 @@ This changelog tracks user-visible verifier semantics, report-shape changes, and
 
 ## Unreleased
 
+## 0.2.18 - 2026-12-08
+
+Reviewed-contract, workspace-ownership, soundness, runner-fidelity, modularization, and benchmark-refresh release covering issues #53, #54, #57, #59, #61–#69. Adds explicit review-gated Python contracts (`contract init|run`, `verify --contract-file`), exported Python class-instance execution, disposable owned workspace snapshots that prevent cross-worktree mutation through shared dependencies, and bounded doctor capability probes. Fixes seed-vs-generator starvation and nullable/union unwrapping, separates non-boolean equality oracle failures from target crashes, retires benchmark-overfitted function-name semantic heuristics, restores accurate human summaries/provenance/bounded reports/actionable inconclusive diagnostics/working-tree CI discovery, and enforces authoritative Python `pytest` and JS/TS exact-import runner fidelity, `.mjs`/`.cjs` source modes, and Python package-module replay `__spec__`. Decomposes `synthesize.rs`, `verify.rs`, and `sandbox.rs` into focused submodules and refreshes the benchmark suite (`fuzz-effectiveness-v5`, `realistic-repair-v1`, archived `legacy_heuristic_era` `core-current`). See [release notes](docs/release-notes-0.2.18.md) for compatibility changes, validation evidence, and limitations.
+
+### Soundness, runner fidelity, reporting, modularization, and benchmark refresh
+
+- **Synthesis soundness and heuristic retirement:**
+  - Fix seed-vs-generator starvation and nullable/union edge-case unwrapping across Python and TypeScript (`str | None`, `Optional[T]`, `Union[...]`, `string | null | undefined`), blending seed mutations, splices, and type-driven generation so extracted guard seeds (such as `if name is None:` in `mini_py_service/profile.py`) never suppress empty/blank-string or domain exploration.
+  - Separate Python oracle-phase equality from target crashes (Issue #64): handle real `numpy.ndarray` and shape-matched array-protocol objects (`shape` + `.all()`) cleanly and surface unsupported non-boolean `__eq__` results via `_OracleUnsupportedError` instead of attributing oracle failures to target code.
+  - Retire benchmark-overfitted function-name semantic heuristics (`NONEMPTY_STRING_NAME_CUES`, `NULLISH_STRING_LEAK_NAME_CUES`, automatic query-string/accent-fold, defaults, feature-flag, semver compare/caret, and name-triggered `samevaluezero`); explicit `court-jester-properties ...` directives and universal structural/algebraic checks remain active.
+- **Reporting, provenance, and CI discovery:**
+  - Fix `--summary human` printing `<unknown>` function names, zeroed execute severity counts, and leaked internal harness event JSON / temp tracebacks.
+  - Normalize dynamic input interpolations during finding coalescing and bound repetitive findings, lint diagnostics, and raw blobs across `minimal` and `repair-json` views with explicit truncation counts (Issue #61).
+  - Emit consistent `tool` and `candidate` provenance across `full`, `minimal`, persisted reports, `repair-json`, `replay`, and `ci` JSON (Issue #62).
+  - Guarantee at least one typed blocking `FailureDiagnostic` and actionable guidance for every `inconclusive` verdict (Issue #66).
+  - Fix `ci --candidate-state working-tree` to discover tracked committed/staged/unstaged edits plus untracked eligible source files, emit explicit `CiSelectionAccounting`, and return `inconclusive` (exit `3`) on zero checked files rather than falsely passing (Issue #67).
+- **Authoritative test-runner fidelity and source modes:**
+  - Route Python `--test-runner repo-native` and pytest-shaped `auto` test files to `pytest` (`HarnessRuntime::Pytest` / `TestAdapter::Pytest`) with owned-workspace instrumentation; fail closed on missing `pytest`, zero collected tests, or collection errors rather than silently passing via plain `python3` (Issue #63, #54).
+  - Route JS/TS authoritative tests by exact test-file imports (`node:test`, `bun:test`, `vitest`, `@jest/globals`) ahead of repo-level runner configs (Issue #59), classify zero-test config/module-load failures as `Environment`/`ModuleLoad` (`inconclusive`) instead of `AssertionFailure` (Issue #57), and parse structured TAP YAML/subtest failure diagnostics (Issue #68).
+  - Map `.ts`, `.mts`, `.cts`, `.js`, `.mjs`, and `.cjs` explicitly to `SourceMode::TypeScript` instead of inheriting `Tsx` from `tsconfig.json` `jsx` (Issue #53).
+  - Preserve valid `ModuleSpec` and non-colliding sibling entrypoints for Python package-module replays so `runpy` never aborts with `__spec__ is None` (Issue #65).
+- **Architecture modularization:** Decomposed `src/tools/synthesize.rs`, `src/tools/verify.rs`, and `src/tools/sandbox.rs` into focused submodules under `src/tools/{synthesize,verify,sandbox}/` while preserving all public re-exports (documented in `docs/code-map.md`).
+- **Benchmark refresh and sample alignment:**
+  - Archive `core-current` as `suite_kind: legacy_heuristic_era` (preserving all 39 tasks and historical artifacts for reproducibility while retiring April 2026 micro-fixture numbers from headline claims).
+  - Upgrade default deterministic effectiveness suite to **`fuzz-effectiveness-v5`** (30 non-heuristic cases covering nullable seed non-starvation, closed-domain bugs/controls, array-like oracle separation, reviewed-contract differential/round-trip catches/controls, abstention controls, and declared property directives; archiving `v4` at `bench/fuzz_effectiveness_cases_v4.json`).
+  - Add heuristic-free realistic utility benchmark set `bench/task_sets/realistic-repair-v1.json` (8 Python/TypeScript 65–105 LOC modules with gold patches, public/hidden evaluators, and unit tests in `bench/test_realistic_repair.py`).
+  - Align `just verify-sample` with `scripts/smoke_cli.py --verify-sample` (`bench/repos/mini_py_literal_domain_service/status.py`), fix `bench/runner.py` fallback from `python` to `sys.executable`, and add `just bench-test`, `just bench-realistic-dry-run`, and `just bench-refreshed`.
+
+### Reviewed contracts and instance execution
+
+- Add `contract init|run` and `verify --contract-file`: explicit, review-gated
+  callable domains/oracles shared by deterministic, Hypothesis and Atheris
+  execution. Independent pre-call argument snapshots preserve admitted inputs
+  even through candidate/reference mutation, shrinking and replay. Setup failures
+  stay distinct from target mismatches; unsupported engines/profiles are reported
+  instead of silently falling back.
+- Discover supported Python module-declared class instances and bind public
+  methods using literal/prior-constant constructor recipes. Generated calls
+  construct fresh receivers; dynamic constructor expressions remain unsupported.
+  Differential verification resolves candidate/reference receivers independently.
+- Execute existing and generated harnesses in owned disposable source/dependency
+  snapshots. Declared source escapes fail closed; Node dependency links bind
+  inside the snapshot, and absolute source imports preserve owned module identity.
+  This changes materialization cost and prevents managed mutation overlays from
+  writing through shared dependencies into another checkout. `local-trusted`
+  remains a trust profile, not a hostile-code filesystem sandbox.
+- Human and repair reports lead with actual behavioral-checking coverage,
+  affected surfaces and constructor/contract guidance. Passing authoritative
+  tests do not manufacture exact-method coverage. Minimal reports preserve the
+  same actionable evidence.
+- Doctor reports exact runtime/environment identity and bounded startup/callback
+  probes for Hypothesis, Atheris and Jazzer.js. Optional capabilities are advisory;
+  repeated `--require-capability` explicitly gates requested tooling.
+- Add reproducible whole-library/engine experiments and a reviewed-contract
+  smoke runner. See [contract workflow](docs/signature-contract-bets.md) and the
+  [ten-bet implementation evidence](docs/research/ten-bets-implementation-2026-10-19.md)
+  for measured outcomes, unsupported cells and product decisions.
+
 ## 0.2.17 - 2026-09-05
 
 Counterexample and repair reliability release. Input admission and completed-check evidence now govern findings and verdicts more conservatively; exception names alone do not establish bugs. Replay preserves failure identity, semantic observations, and factory action history, supports live differential candidates, and offers opt-in regression export with positive check evidence. Native findings retain pre-call runtime snapshots and receive bounded fresh-process minimization. TypeScript factory sequences await setup and actions. Repository configuration, exact committed-source selection, project-aware doctor probes, and process/container cancellation ownership improve daily use. See [release notes](docs/release-notes-0.2.17.md) for compatibility changes, evidence, and limitations.

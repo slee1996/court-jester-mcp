@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "approved": true,
+  "callables": [
+    {
+      "path": "encode_zigzag",
+      "domains": [
+        {
+          "type": "integer",
+          "min": -500,
+          "max": 500
+        }
+      ],
+      "oracle": {
+        "kind": "round_trip",
+        "inverse": "decode_zigzag"
+      }
+    },
+    {
+      "path": "decode_zigzag",
+      "domains": [
+        {
+          "type": "integer",
+          "min": 0,
+          "max": 1000
+        }
+      ],
+      "oracle": {
+        "kind": "round_trip",
+        "inverse": "encode_zigzag"
+      }
+    }
+  ]
+}

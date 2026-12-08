@@ -6,11 +6,22 @@ It is intentionally a methodology writeup, not a single-run results page.
 
 ## Deterministic effectiveness corpus versions
 
-`python3 -m bench.fuzz_effectiveness --binary target/release/court-jester` uses `fuzz-effectiveness-v4`: 13 cases comprising three mutation cases, four clean controls, and six uncertain observations. The observations require inconclusive verdicts and unknown input classification; discovery alone does not establish that an exception or behavioral difference violates an application contract. Explicit closed-domain Python/TypeScript bug/control pairs separately require valid-input failures and clean repairs.
+`python3 -m bench.fuzz_effectiveness --binary target/release/court-jester` (or `just bench-fuzz-effectiveness`) uses **`fuzz-effectiveness-v5`** (`bench/fuzz_effectiveness_cases.json`): 30 non-heuristic-cheating cases comprising 9 mutation cases, 11 clean controls, and 10 abstention/open-domain observations. V5 preserves all 13 v4 cases verbatim at the prefix and adds 17 cases covering:
 
-The original nine-case v2 manifest is retained at `bench/fuzz_effectiveness_cases_v2.json` with unchanged fixture sources. Run it explicitly with `--manifest bench/fuzz_effectiveness_cases_v2.json` to reproduce the historical expectation set. V3 reclassifies predicate/stateful/LLM exception observations whose admission was previously inferred from exception classes or finding counts. Its categories and denominators differ: do not compare its `mutation_recall` to v2 or advertise either small fixture suite as general accuracy or agent repair utility. Historical v2 failures remain evidence, not results to overwrite.
+1. **Nullable/union + validation-guard seed non-starvation:** Python `str | None` and `Literal[...] | None` plus TypeScript `string | null | undefined` and closed nullable unions, proving extracted guard seeds never starve type-driven edge exploration.
+2. **Closed-domain admitted bugs vs clean controls** (Python and TypeScript): requiring `fail` + `input_classification: "valid"` on bugs and `pass` + 0 findings on controls.
+3. **Non-boolean equality / array-like oracle-phase separation:** Python array-like return values whose `__eq__` raises on `bool(...)` must pass cleanly instead of attributing oracle-phase errors to target code.
+4. **Reviewed-contract differential & round-trip catches vs clean controls:** Python `--contract-file` + `--engine deterministic` cases requiring `contract` stage `failed` + `in_domain` failures on bugs and `passed` + 0 findings on clean controls.
+5. **Clean abstention controls:** open-domain exceptions (`unknown` input, `inconclusive`) and unsupported collaborators (`coverage: inconclusive`, zero findings) proving zero false gating.
+6. **Declared `court-jester-properties` violations vs clean controls** (Python and TypeScript using explicit source directives, zero name heuristics).
 
-The complete v3 manifest is preserved at `bench/fuzz_effectiveness_cases_v3.json`. V4 keeps every fixture and changes only the open-integer differential case to an unknown-input observation: deterministic exploration does not establish an accepted input domain. The v3 run exposed this mismatch as 12/13 matched and is not erased by the version change. V4 separately requires the finding to remain present, the input to remain unknown, and the verdict/stage to be inconclusive. Its mutation denominator is three rather than four, so v4 recall is not comparable to v3. Live closed-boolean differential repair/export behavior is covered by the Rust integration matrix, not included as an additional mutation in this corpus.
+Historical manifests remain archived unchanged for reproducibility:
+
+- `bench/fuzz_effectiveness_cases_v2.json` (9 cases, historical pre-admission baseline)
+- `bench/fuzz_effectiveness_cases_v3.json` (13 cases, separated uncertain observations and added closed-domain pairs)
+- `bench/fuzz_effectiveness_cases_v4.json` (13 cases, reclassified open-integer differential to an unknown-input observation)
+
+Run any archived manifest explicitly with `--manifest <path>`. Because categories and denominators change across versions, never compare `mutation_recall` across corpus versions or advertise deterministic fixture suites as general accuracy or agent repair utility. Historical mismatches remain recorded evidence, not results to overwrite.
 
 ## Goal
 
@@ -124,11 +135,19 @@ The important task categories in the current harness are:
 - library/spec slices
 - framework-clone slices
 
-### Curated semantic repair tasks
+### Heuristic-free utility/library repair tasks
 
-These are the core product-utility tasks. They are small enough to run repeatedly, but adversarial enough to expose hidden semantic misses.
+These are the active non-trivial Python and TypeScript utility tasks (65–105 LOC modules, zero name-heuristic cues) testing runtime/boundary defects, closed-domain/contract/differential regressions, known-good precision floor controls, and authoritative test + mutation sensitivity.
 
-The main suite is [`bench/task_sets/core-current.json`](../bench/task_sets/core-current.json).
+The active suite is [`bench/task_sets/realistic-repair-v1.json`](../bench/task_sets/realistic-repair-v1.json) (`suite_kind: heuristic_free_library_repair`).
+
+### Archived heuristic-era micro-fixtures (`core-current`)
+
+[`bench/task_sets/core-current.json`](../bench/task_sets/core-current.json) (`suite_kind: legacy_heuristic_era`) holds the April 2026 pool of 39 small 2–66 LOC (median 8 LOC) fixtures whose semantics overlapped now-retired name-triggered heuristics. It is preserved intact for historical reproducibility only and is retired from headline product claims.
+
+### Whole-library reviewed-contract campaign
+
+[`bench/heldout_library_campaign.py`](../bench/heldout_library_campaign.py) and [`scripts/smoke_contracts.py`](../scripts/smoke_contracts.py) evaluate reviewed explicit contracts and differential checking on complete Python libraries. The October 19 held-out campaign ([`docs/research/heldout-library-campaign-2026-10-19.md`](research/heldout-library-campaign-2026-10-19.md)) measured no repair advantage over its public-test control; that counterevidence remains a first-class guardrail against overclaiming.
 
 ### Local known-good controls
 
@@ -228,18 +247,23 @@ That separation is important:
 
 The benchmark is deliberately split into suite kinds. The ones that matter most right now are:
 
-### `headline_curated`
+### `heuristic_free_library_repair`
 
-Main suite: `core-current`
+Main suite: `realistic-repair-v1`
 
 Purpose:
 
-- headline utility number
-- repeated semantic repair benchmark
+- heuristic-free Python and TypeScript utility verification and repair across 65–105 LOC modules
+- combines runtime/boundary bugs, closed-domain/contract/differential regressions, clean precision-floor controls, and authoritative test + mutation sensitivity
 
-This is the suite to use when making the product claim:
+### `legacy_heuristic_era` (archived)
 
-> Court Jester helps or does not help overall on the current adversarial task pool.
+Archived suite: `core-current`
+
+Purpose:
+
+- historical reproducibility for the April 2026 micro-fixture causal-control runs
+- **not** a current headline default capability benchmark, because its 2–66 LOC fixtures overlapped retired name-triggered heuristics
 
 ### `false_positive_control`
 
@@ -471,16 +495,20 @@ These matter, but they are secondary to correctness. We do not treat a faster wr
 
 This is where benchmark writeups often go wrong.
 
-### `core-current`
+### `realistic-repair-v1`
 
 Read this by:
 
-- final task success
-- lift over baseline
-- failure-category mix
-- repair-trigger attribution
+- verifier accuracy on buggy vs known-good modules without relying on function-name heuristics
+- final task success and lift over baseline / public-test repair on non-trivial modules
+- clean gold-patch replay and authoritative test + mutation behavior
 
-Do not use it as a precision control.
+### `core-current` (archived `legacy_heuristic_era`)
+
+Read this only as archived historical context from the heuristic era:
+
+- never cite its April 2026 scores as current heuristic-free default capability
+- read it alongside [`docs/research/heldout-library-campaign-2026-10-19.md`](research/heldout-library-campaign-2026-10-19.md) so historical micro-fixture lift is not mistaken for general whole-library superiority
 
 ### `known-good-corpus`
 
@@ -510,20 +538,18 @@ Do not report it as if it were a final-task-success benchmark.
 
 ## Recommended Release-Evidence Package
 
-The current recommended package is:
+The refreshed multi-lane verification package separates deterministic verifier fidelity, contract/differential behavior, advisory mutation classification, precision controls, and real-agent repair trials:
 
-1. `known-good-corpus` with `noop + required-final`, `repeats=10`
-2. `external-known-good-replay` with `noop + required-final --use-task-gold-patches`, `repeats=10`
-3. `core-current` with `claude-default,codex-default` and `baseline,repair-loop-verify-only`, `repeats=3`
-4. `library-slices` with the same models and policies, `repeats=5`
+1. **Refreshed local verifier gates (`just bench-refreshed`):**
+   - `fuzz-effectiveness-v5` (30 non-heuristic cases: mutation recall, clean-control specificity, oracle-phase separation, reviewed contracts, abstention fidelity)
+   - `scripts/smoke_contracts.py` (reviewed contract init/run/differential/constructor/replay lifecycle)
+   - `realistic-repair-v1` manifest and fixture validation (`just bench-realistic-dry-run` + `just bench-test`)
+   - `bench.test_quality_corpus` (10 runtime + 12 fault-injected advisory mutation classification cases)
+2. **Precision controls:** `known-good-corpus` (`noop + required-final`) and `external-known-good-replay` (`noop + required-final --use-task-gold-patches`)
+3. **Heuristic-free repair trials (live providers):** `realistic-repair-v1` with matched `baseline`, `public-repair-1`, `retry-once-no-verify`, and `repair-loop-verify-only` arms, plus `swebench-lite-pilot` (locked held-out slice)
+4. **Whole-library contract/differential evaluation:** `bench/heldout_library_campaign.py` (preserving negative and inconclusive outcomes alongside successes)
 
-That structure gives:
-
-- precision first
-- then utility
-- then spec-pressure support
-
-See [`docs/big-benchmark-runbook.md`](big-benchmark-runbook.md) for the exact run package and pass criteria.
+Archived April 2026 `core-current` runs remain documented in [`docs/big-benchmark-runbook.md`](big-benchmark-runbook.md) and [`docs/benchmark-2026-04-20.md`](benchmark-2026-04-20.md) for historical reproducibility, not as the active headline bar.
 
 ## Threats To Validity
 

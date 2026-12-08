@@ -9,8 +9,11 @@ Full and minimal `verify` reports contain:
 - `schema_version`: integer `3`.
 - `verdict`: `pass`, `fail`, or `inconclusive`.
 - `strength`: `none`, `parse_only`, `static_checked`, `runtime_smoke`, `property_checked`, or `authoritative_tests`.
+- `tool`: verifier provenance (`name`, `version`), populated consistently across `full`, `minimal`, persisted reports, `repair-json`, `replay`, and `ci --report json`.
+- `candidate`: candidate provenance (`content_sha256`, `source_file`, `source_bytes`, plus optional `git_commit`/`git_dirty`), populated consistently across report modes without leaking credentials.
 - `summary`: aggregate function, finding, lint, complexity, and coverage counts.
 - `stages`: ordered stage records.
+- `behavioral_checking`: CLI/persisted evidence summary with `status` (`zero`, `partial`, or `checked`), checked/reached-only/skipped/blocked/no-input counts, affected callable surfaces, and concrete next action. These counts do not promote an uncovered method or a successful import into checked behavior.
 - `report_path`: present on direct output when a report was persisted.
 - persisted reports additionally contain `meta` (`source_file`, `language`, `timestamp`, and `duration_ms`).
 
@@ -21,10 +24,19 @@ The v3 contract is a clean cutover: consumers must not infer a verdict from a le
 Verdict precedence is fail > inconclusive > pass:
 
 - `fail`: syntax/complexity gate failure, a gated finding, or an authoritative test failure.
-- `inconclusive`: no valid behavioral evidence, a required coverage gap, unsupported or blocked module loading, rejected/all-invalid inputs, timeout or resource kill, or an infrastructure condition that prevents a trustworthy check.
+- `inconclusive`: no valid behavioral evidence, a required coverage gap, unsupported or blocked module loading, rejected/all-invalid inputs, timeout or resource kill, or an infrastructure condition that prevents a trustworthy check. Every path that yields `verdict: inconclusive` guarantees at least one typed blocking `FailureDiagnostic` naming the exact unmet condition and affected surfaces, so displayed stages never look uniformly green while hiding an inconclusive verdict.
 - `pass`: the applicable gates completed, required surfaces were behaviorally checked, and no gated finding or test failure occurred.
 
-An advisory finding or advisory lint/portability warning remains visible without changing a pass to a fail. `--inferred-oracle-gate fail` promotes low-confidence inferred semantic findings to the gate; the default is `advisory`.
+An advisory finding or advisory lint/portability warning remains visible without changing a pass to a fail. `--inferred-oracle-gate fail` promotes low-confidence inferred semantic findings to the gate; the default is `advisory`. Name-triggered domain heuristics (`NONEMPTY_STRING_NAME_CUES`, `NULLISH_STRING_LEAK_NAME_CUES`, automatic query-string/accent-fold, defaults, feature-flag, semver compare/caret, and name-triggered `samevaluezero`) are retired; callers declare explicit properties with `court-jester-properties ...` or reviewed contracts.
+
+### Oracle-phase separation and test-runner fidelity
+
+- **Non-boolean equality oracle separation:** Python property/consistency checks handle real `numpy.ndarray` and shape-matched array-protocol objects (`shape` + `.all()`) cleanly and separate unsupported non-boolean `__eq__` results (`_OracleUnsupportedError`) from target exceptions, so oracle comparator limitations are never misattributed as target crashes.
+- **Authoritative runner selection and failure phases:** One shared runner classifier governs both Python and TypeScript authoritative tests:
+  - Python `--test-runner repo-native` and pytest-shaped `auto` test files execute via `pytest` (`HarnessRuntime::Pytest` / `TestAdapter::Pytest`) using owned-workspace instrumentation and fail closed as `inconclusive` when `pytest` is unavailable, collects 0 tests, or hits a collection/import error — never silently downgrading to plain `python3` with 0 executed tests.
+  - JS/TS exact test-file imports (`node:test`, `bun:test`, `vitest`, `@jest/globals`) take precedence over repository-level runner configs (`vitest.config.*`, `package.json`), and zero-test config/module-load crashes classify as `Environment`/`ModuleLoad` (`inconclusive`), never `AssertionFailure`.
+  - TAP failure diagnostics preserve leaf test name, failure phase, assertion/error text, and sanitized command metadata.
+  - `.ts`, `.mts`, `.cts`, `.js`, `.mjs`, and `.cjs` resolve explicitly to `SourceMode::TypeScript` rather than inheriting `SourceMode::Tsx` from a repo `tsconfig.json` `jsx` setting.
 
 Generated Python and TypeScript campaigns preserve admission evidence for planned rows validated against closed parameter domains. An exception from the initial target call on such a row is a target exception, including custom exception classes; it is not silently discarded because of its exception name. Predicate-derived seeds explore branches, including rejection branches, and their provenance alone never establishes admission. Input mutation does not inherit admission evidence, and shrinking an admitted exception must retain an admitted input. Open-ended type annotations alone do not establish an exception-free domain. These admission checks are not a general proof of a function's full contract.
 
@@ -90,6 +102,7 @@ Each stage has this shape:
 - `coverage`
 - `portability`
 - `execute`
+- `contract` (explicit reviewed Python contract; replaces the generated `execute` campaign, not authoritative tests)
 - `test`
 - `test_quality` (present when the stable advisory opt-in is requested)
 - `configuration` (invalid library-supplied configuration prevents verification)
@@ -188,6 +201,16 @@ Direct generated Python assertions and TypeScript property evaluations emit thes
 
 In `--tests-only`, the supplied test process is the sole behavioral gate: each required surface must emit its matching entry event. A passing test that does not cover all required surfaces is inconclusive.
 
+### Reviewed contracts and repair summaries
+
+`verify --contract-file` uses the same reviewed domains, binding, fresh receiver construction, and oracle evaluator as `contract run`. The `contract` stage retains actual engine/version/interpreter, seed and call budget, contract/reference hashes, per-surface counters, failure phase, lossless witness, and `replay_argv`. Deterministic, Hypothesis, and Atheris are distinct engines; an unavailable engine is inconclusive, never silently replaced.
+
+`admitted_calls` establishes domain membership only. `completed_invocations` requires a completed primary target observation; `valid_invocations` in the verify stage derives from that counter, not admission or engine startup. `evaluated_oracles` counts completed checks. Callable coverage additionally requires a matching target-defined path and source line with an evaluated oracle; importing a reference/helper or checking a different exported instance gives no credit. A successful reviewed property is `property_checked`, not `authoritative_tests`.
+
+Candidate and reference receive independently restored pre-call arguments. Witnesses retain those original arguments even when either implementation mutates them. Fresh module state is used between cases; the two calls within a declared round trip share that case's module state. Unsupported domains, replay inputs outside the reviewed domain, changed references, and failed setup remain inconclusive.
+
+`--summary repair-json` includes the same `behavioral_checking` summary and, when applicable, a compact `contract` object with engine, phase, counters, failure, replay argv, and contract/reference hashes. It omits duplicated process stdout. Reviewed-contract witnesses use `contract run --replay-json` via the reported argv, not the generated-finding `replay --finding` protocol below. An unreviewed `contract init` proposal cannot run until explicitly approved. See [signature-contract-bets.md](signature-contract-bets.md) for the artifact format and capability boundaries.
+
 ## Findings and repros
 
 Executable argument expressions and replay snippets are not display-truncated. Diagnostic messages and human previews remain bounded. This preserves long supported data arguments; it does not imply every runtime object can be serialized or every inferred property has a complete replay implementation.
@@ -227,15 +250,22 @@ Differential repros embed base/candidate local source closures and a dependency 
 
 ## Full, minimal, and repair output
 
-`--report-level full` retains complete stage detail, structured findings, repros, and execution diagnostics. `--report-level minimal` keeps the verdict/strength, stage statuses and durations, actionable findings/repros, summary counts, and coverage summary while omitting verbose parse and harness detail. For `test_quality`, both levels retain the stable detail fields listed above, including per-mutant evidence, coupling findings, and nullable planning/coupling errors. Consumers MUST use values, not field presence, to make gate decisions.
+`--report-level full` retains complete stage detail, structured findings, repros, and execution diagnostics. `--report-level minimal` keeps the verdict/strength, tool/candidate provenance, stage statuses and durations, coalesced actionable findings/repros, summary counts, and coverage summary while stripping raw stdout/stderr/harness blobs and bounding repetitive output:
 
-`--summary repair-json` emits only:
+- Equivalent findings normalize dynamic input interpolations without merging distinct error classes or oracle IDs, preserving `occurrences` and up to 3 `sample_inputs`.
+- Minimal execute stages cap findings at 16 (`findings_omitted`, `truncated`), bound `input_text` and portability excerpts, and cap lint diagnostics at 64 (`diagnostics_omitted`, `runner_diagnostics_omitted`, `truncated`).
+- `--summary human` resolves schema-v3 `/location/function` (falling back to `/repro/function`), displays `(Nx)` occurrence counts and `findings_summary.by_severity` totals, and strips internal harness protocol lines (`{"event": "target_entered", ...}`, `__COURT_JESTER_*`).
+- For `test_quality`, both levels retain the stable detail fields listed above, including per-mutant evidence, coupling findings, and nullable planning/coupling errors. Consumers MUST use values, not field presence, to make gate decisions.
+
+`--summary repair-json` caps findings at 32 (recording `findings_omitted` when truncated) and emits:
 
 ```json
 {
   "schema_version": 3,
   "verdict": "inconclusive",
   "strength": "static_checked",
+  "tool": {"name": "court-jester", "version": "..."},
+  "candidate": {"content_sha256": "...", "source_file": "..."},
   "recommended_action": "add_contract_or_test",
   "primary_finding": null,
   "findings": [],
@@ -247,7 +277,12 @@ Differential repros embed base/candidate local source closures and a dependency 
 
 ## CI and exit codes
 
-`court-jester ci` defaults to `parse,lint,coverage,portability,execute,test`; `--gate` selects a comma-separated subset or `all`. Aggregate and per-file results use typed verdicts, with fail taking precedence over inconclusive, then pass. CI JSON uses the same typed contract as `verify`. When test quality is requested, every file report retains its own `test_quality` stage and the CI object adds this exact aggregate derived from those stages:
+`court-jester ci` defaults to `parse,lint,coverage,portability,execute,test`; `--gate` selects a comma-separated subset or `all`. Candidate discovery branches on `--candidate-state`:
+
+- `working-tree` (default): unions tracked committed/staged/unstaged diffs relative to merge-base with untracked eligible Python/TypeScript/JS files (`git ls-files --others --exclude-standard -z`).
+- `committed`: diffs `--base...--head` from committed git state.
+
+CI JSON reports carry explicit `selection` accounting (`discovered_changed_paths`, `committed_diff_files`, `tracked_worktree_files`, `untracked_eligible_files`, `eligible_files`, `unsupported_changed_files`, `excluded_files`, `no_work_reason`, `no_work_guidance`). When zero eligible files are checked, `ci` returns `verdict: inconclusive` (exit `3`) with explicit no-work guidance rather than claiming behavioral verification passed. Aggregate and per-file results use typed verdicts, with fail taking precedence over inconclusive, then pass. CI JSON uses the same typed contract as `verify`. When test quality is requested, every file report retains its own `test_quality` stage and the CI object adds this exact aggregate derived from those stages:
 
 ```json
 {

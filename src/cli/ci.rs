@@ -1,10 +1,10 @@
 //! Changed-file verification and CI report rendering.
 
-use super::args::{read_file, require_base, resolve_complexity_threshold, CliArgs};
+use super::args::{read_file, require_base, resolve_complexity_threshold, CandidateState, CliArgs};
 use court_jester::tools;
 use court_jester::types::{
     DiagnosticImpact, FailureDomain, Language, ReportLevel, SourceMode, StageStatus,
-    VerificationReport, VerificationVerdict, DEFAULT_PYTHON_DOCKER_IMAGE,
+    ToolProvenance, VerificationReport, VerificationVerdict, DEFAULT_PYTHON_DOCKER_IMAGE,
     DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
 };
 use std::collections::BTreeSet;
@@ -36,8 +36,31 @@ struct CiPreparedFile {
     pub(super) language: Language,
     pub(super) absolute_string: String,
     pub(super) code: String,
+    pub(super) diff: Option<String>,
     pub(super) candidate_count: usize,
     test_entrypoint: Option<CiTestEntrypoint>,
+}
+
+#[derive(Debug, Clone)]
+struct CiSelectedCandidate {
+    relative_path: String,
+    language: Language,
+    untracked: bool,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub(super) struct CiSelectionAccounting {
+    pub(super) discovered_changed_paths: usize,
+    pub(super) committed_diff_files: Vec<String>,
+    pub(super) tracked_worktree_files: Vec<String>,
+    pub(super) untracked_eligible_files: Vec<String>,
+    pub(super) eligible_files: Vec<String>,
+    pub(super) unsupported_changed_files: Vec<String>,
+    pub(super) excluded_files: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) no_work_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) no_work_guidance: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +126,7 @@ pub(super) struct CiRunResult {
     pub(super) changed_files: usize,
     pub(super) checked_files: usize,
     pub(super) skipped_files: Vec<String>,
+    pub(super) selection: CiSelectionAccounting,
     pub(super) files: Vec<CiFileResult>,
     pub(super) test_quality: Option<CiTestQualitySummary>,
     pub(super) verdict: VerificationVerdict,
@@ -215,9 +239,12 @@ fn ci_stage_failures(report: &VerificationReport, gates: &[String]) -> Vec<Strin
         .collect()
 }
 
+fn ci_path_is_excluded(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".d.ts")
+}
+
 fn ci_language_for_path(path: &str) -> Option<Language> {
-    let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".d.ts") {
+    if ci_path_is_excluded(path) {
         return None;
     }
     match Path::new(path)
@@ -227,7 +254,9 @@ fn ci_language_for_path(path: &str) -> Option<Language> {
         .as_deref()
     {
         Some("py") => Some(Language::Python),
-        Some("ts") | Some("tsx") | Some("jsx") => Some(Language::TypeScript),
+        Some("ts" | "tsx" | "jsx" | "mts" | "cts" | "js" | "mjs" | "cjs") => {
+            Some(Language::TypeScript)
+        }
         _ => None,
     }
 }
@@ -247,9 +276,11 @@ fn ci_test_language(path: &str) -> Result<Language, String> {
         .as_deref()
     {
         Some("py") => Ok(Language::Python),
-        Some("ts") | Some("tsx") => Ok(Language::TypeScript),
+        Some("ts" | "tsx" | "jsx" | "mts" | "cts" | "js" | "mjs" | "cjs") => {
+            Ok(Language::TypeScript)
+        }
         _ => Err(format!(
-            "CI --test-file must end in .py, .ts, or .tsx, got '{}'",
+            "CI --test-file must end in .py or a supported TypeScript/JavaScript extension, got '{}'",
             path
         )),
     }
@@ -358,38 +389,258 @@ fn git_output(repo_dir: &Path, args: &[String]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-fn ci_changed_source_files(
+fn git_nul_paths(repo_dir: &Path, args: &[String]) -> Result<Vec<String>, String> {
+    let output = git_output(repo_dir, args)?;
+    let mut paths = output
+        .split('\0')
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(ToOwned::to_owned)
+        .collect::<Vec<_>>();
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+fn git_merge_base(repo_dir: &Path, base: &str, head: &str) -> String {
+    git_output(
+        repo_dir,
+        &["merge-base".into(), base.to_string(), head.to_string()],
+    )
+    .ok()
+    .map(|value| value.trim().to_string())
+    .filter(|value| !value.is_empty())
+    .unwrap_or_else(|| base.to_string())
+}
+
+fn ci_discover_candidates(
     repo_dir: &Path,
-    base: &str,
-    head: &str,
-) -> Result<Vec<(String, Language)>, String> {
-    let range = format!("{base}...{head}");
-    let output = git_output(
+    base_commit: &str,
+    head_commit: &str,
+    candidate_state: CandidateState,
+) -> Result<(Vec<CiSelectedCandidate>, CiSelectionAccounting, String), String> {
+    let merge_base = git_merge_base(repo_dir, base_commit, head_commit);
+    let range = format!("{base_commit}...{head_commit}");
+    let committed_diff_files = git_nul_paths(
         repo_dir,
         &[
             "diff".into(),
             "--name-only".into(),
+            "-z".into(),
             "--diff-filter=ACMRTUXB".into(),
+            range.clone(),
+        ],
+    )?;
+    let committed_deleted = git_nul_paths(
+        repo_dir,
+        &[
+            "diff".into(),
+            "--name-only".into(),
+            "-z".into(),
+            "--diff-filter=D".into(),
             range,
         ],
     )?;
-    let mut files = Vec::new();
-    for line in output.lines() {
-        let path = line.trim();
-        if path.is_empty() {
-            continue;
+
+    let mut eligible = Vec::<CiSelectedCandidate>::new();
+    let mut eligible_set = BTreeSet::<String>::new();
+    let mut unsupported_set = BTreeSet::<String>::new();
+    let mut excluded_set = BTreeSet::<String>::new();
+    let mut tracked_worktree_files = Vec::<String>::new();
+    let mut untracked_eligible_files = Vec::<String>::new();
+
+    match candidate_state {
+        CandidateState::Committed => {
+            for path in &committed_diff_files {
+                if ci_path_is_excluded(path) {
+                    excluded_set.insert(path.clone());
+                } else if let Some(language) = ci_language_for_path(path) {
+                    if eligible_set.insert(path.clone()) {
+                        eligible.push(CiSelectedCandidate {
+                            relative_path: path.clone(),
+                            language,
+                            untracked: false,
+                        });
+                    }
+                } else {
+                    unsupported_set.insert(path.clone());
+                }
+            }
+            for path in &committed_deleted {
+                if !eligible_set.contains(path) && !unsupported_set.contains(path) {
+                    excluded_set.insert(path.clone());
+                }
+            }
         }
-        if let Some(language) = ci_language_for_path(path) {
-            files.push((path.to_string(), language));
+        CandidateState::WorkingTree => {
+            let current_head = super::revisions::resolve_revision(repo_dir, "HEAD")?;
+            tracked_worktree_files = git_nul_paths(
+                repo_dir,
+                &[
+                    "diff".into(),
+                    "--name-only".into(),
+                    "-z".into(),
+                    "--diff-filter=ACMRTUXB".into(),
+                    "HEAD".into(),
+                ],
+            )?;
+            let worktree_vs_base = git_nul_paths(
+                repo_dir,
+                &[
+                    "diff".into(),
+                    "--name-only".into(),
+                    "-z".into(),
+                    "--diff-filter=ACMRTUXB".into(),
+                    merge_base.clone(),
+                ],
+            )?;
+            let deleted_vs_base = git_nul_paths(
+                repo_dir,
+                &[
+                    "diff".into(),
+                    "--name-only".into(),
+                    "-z".into(),
+                    "--diff-filter=D".into(),
+                    merge_base.clone(),
+                ],
+            )?;
+            let deleted_vs_head = git_nul_paths(
+                repo_dir,
+                &[
+                    "diff".into(),
+                    "--name-only".into(),
+                    "-z".into(),
+                    "--diff-filter=D".into(),
+                    "HEAD".into(),
+                ],
+            )?;
+            let untracked_all = git_nul_paths(
+                repo_dir,
+                &[
+                    "ls-files".into(),
+                    "--others".into(),
+                    "--exclude-standard".into(),
+                    "-z".into(),
+                ],
+            )?;
+
+            let mut tracked_candidates = BTreeSet::<String>::new();
+            for path in &worktree_vs_base {
+                tracked_candidates.insert(path.clone());
+            }
+            if head_commit != current_head {
+                let deleted_head_set: BTreeSet<&str> =
+                    deleted_vs_head.iter().map(String::as_str).collect();
+                for path in &committed_diff_files {
+                    if !deleted_head_set.contains(path.as_str()) {
+                        tracked_candidates.insert(path.clone());
+                    }
+                }
+            }
+
+            for path in &tracked_candidates {
+                if ci_path_is_excluded(path) {
+                    excluded_set.insert(path.clone());
+                } else if let Some(language) = ci_language_for_path(path) {
+                    if eligible_set.insert(path.clone()) {
+                        eligible.push(CiSelectedCandidate {
+                            relative_path: path.clone(),
+                            language,
+                            untracked: false,
+                        });
+                    }
+                } else {
+                    unsupported_set.insert(path.clone());
+                }
+            }
+
+            for path in &untracked_all {
+                if tracked_candidates.contains(path) {
+                    continue;
+                }
+                if ci_path_is_excluded(path) {
+                    excluded_set.insert(path.clone());
+                } else if let Some(language) = ci_language_for_path(path) {
+                    untracked_eligible_files.push(path.clone());
+                    if eligible_set.insert(path.clone()) {
+                        eligible.push(CiSelectedCandidate {
+                            relative_path: path.clone(),
+                            language,
+                            untracked: true,
+                        });
+                    }
+                } else {
+                    unsupported_set.insert(path.clone());
+                }
+            }
+
+            for path in deleted_vs_base.iter().chain(deleted_vs_head.iter()) {
+                if !eligible_set.contains(path) && !unsupported_set.contains(path) {
+                    excluded_set.insert(path.clone());
+                }
+            }
         }
     }
-    files.sort_by(|left, right| left.0.cmp(&right.0));
-    Ok(files)
+
+    eligible.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+    untracked_eligible_files.sort();
+    untracked_eligible_files.dedup();
+
+    let eligible_files: Vec<String> = eligible_set.into_iter().collect();
+    let unsupported_changed_files: Vec<String> = unsupported_set.into_iter().collect();
+    let excluded_files: Vec<String> = excluded_set.into_iter().collect();
+    let discovered_changed_paths =
+        eligible_files.len() + unsupported_changed_files.len() + excluded_files.len();
+
+    let accounting = CiSelectionAccounting {
+        discovered_changed_paths,
+        committed_diff_files,
+        tracked_worktree_files,
+        untracked_eligible_files,
+        eligible_files,
+        unsupported_changed_files,
+        excluded_files,
+        no_work_reason: None,
+        no_work_guidance: None,
+    };
+    Ok((eligible, accounting, merge_base))
 }
 
-fn ci_unified_diff(repo_dir: &Path, base: &str, head: &str) -> Result<String, String> {
-    let range = format!("{base}...{head}");
-    git_output(repo_dir, &["diff".into(), "--unified=0".into(), range])
+fn ci_file_unified_diff(
+    repo_dir: &Path,
+    candidate_state: CandidateState,
+    base_commit: &str,
+    head_commit: &str,
+    merge_base: &str,
+    relative_path: &str,
+    untracked: bool,
+) -> Result<Option<String>, String> {
+    if untracked {
+        return Ok(None);
+    }
+    let output = match candidate_state {
+        CandidateState::Committed => git_output(
+            repo_dir,
+            &[
+                "diff".into(),
+                "--unified=0".into(),
+                format!("{base_commit}...{head_commit}"),
+                "--".into(),
+                relative_path.to_string(),
+            ],
+        )?,
+        CandidateState::WorkingTree => git_output(
+            repo_dir,
+            &[
+                "diff".into(),
+                "--unified=0".into(),
+                merge_base.to_string(),
+                "--".into(),
+                relative_path.to_string(),
+            ],
+        )?,
+    };
+    Ok((!output.is_empty()).then_some(output))
 }
 
 fn archive_baseline_tree(repo_dir: &Path, revision: &str) -> Result<TempDir, String> {
@@ -430,23 +681,20 @@ pub(super) async fn run_ci_for_repo(
     let test_entrypoints = ci_test_entrypoints(invocation_dir, &args.test_files)?;
     let baseline_temp = archive_baseline_tree(repo_dir, &base_commit)?;
     let gates = parse_ci_gates(args.gate.as_deref())?;
-    let changed_files = ci_changed_source_files(repo_dir, &base_commit, &head_commit)?;
+    let (changed_files, mut selection, merge_base) =
+        ci_discover_candidates(repo_dir, &base_commit, &head_commit, args.candidate_state)?;
     if args.harness_args_explicit && changed_files.len() != 1 {
         return Err(
             "`ci` accepts --harness-args-json only when exactly one changed target is selected"
                 .into(),
         );
     }
-    let diff = if changed_files.is_empty() {
-        String::new()
-    } else {
-        ci_unified_diff(repo_dir, &base_commit, &head_commit)?
-    };
-    let diff = (!diff.is_empty()).then_some(diff);
     let complexity_threshold = resolve_complexity_threshold(args)?;
     let mut prepared_files = Vec::new();
     let mut skipped_files = Vec::new();
-    for (relative_path, language) in &changed_files {
+    for candidate in &changed_files {
+        let relative_path = &candidate.relative_path;
+        let language = candidate.language;
         let absolute = candidate_root.join(relative_path);
         if !absolute.is_file() {
             skipped_files.push(relative_path.clone());
@@ -454,25 +702,34 @@ pub(super) async fn run_ci_for_repo(
         }
         let absolute_string = absolute.to_string_lossy().into_owned();
         let code = read_file(&absolute_string)?;
+        let file_diff = ci_file_unified_diff(
+            repo_dir,
+            args.candidate_state,
+            &base_commit,
+            &head_commit,
+            &merge_base,
+            relative_path,
+            candidate.untracked,
+        )?;
         let test_entrypoint =
             if let Some(tests) = super::config::mapped_tests(&args.config_targets, &absolute)? {
                 let mapped = ci_test_entrypoints(repo_dir, tests)?;
                 Some(
-                    mapped.for_language(*language).cloned().ok_or(
+                    mapped.for_language(language).cloned().ok_or(
                         "configured source mapping has no test entrypoint for its language",
                     )?,
                 )
             } else {
-                test_entrypoints.for_language(*language).cloned()
+                test_entrypoints.for_language(language).cloned()
             };
         let candidate_count =
             if args.test_quality_max_mutants.is_some() && test_entrypoint.is_some() {
                 tools::verify::test_quality_candidate_count(
                     &code,
-                    language,
-                    ci_source_mode(relative_path, *language),
+                    &language,
+                    ci_source_mode(relative_path, language),
                     Some(absolute_string.as_str()),
-                    diff.as_deref(),
+                    file_diff.as_deref(),
                 )
                 // Allocation is advisory; the per-file stage owns and reports planning errors.
                 .unwrap_or(0)
@@ -481,9 +738,10 @@ pub(super) async fn run_ci_for_repo(
             };
         prepared_files.push(CiPreparedFile {
             relative_path: relative_path.clone(),
-            language: *language,
+            language,
             absolute_string,
             code,
+            diff: file_diff,
             candidate_count,
             test_entrypoint,
         });
@@ -513,6 +771,7 @@ pub(super) async fn run_ci_for_repo(
             .is_file()
             .then(|| read_file(&baseline_path.to_string_lossy()))
             .transpose()?;
+        let has_baseline = baseline_code.is_some();
         let test_entrypoint = prepared.test_entrypoint.as_ref();
         let test_quality_max_mutants = args.test_quality_max_mutants.map(|_| {
             test_entrypoint
@@ -532,13 +791,15 @@ pub(super) async fn run_ci_for_repo(
                 project_dir: project_dir.as_deref(),
                 lint_config_path: args.config_path.as_deref(),
                 lint_virtual_file_path: None,
-                diff: diff.as_deref(),
+                diff: prepared.diff.as_deref(),
                 suppressions: suppressions.as_deref(),
                 suppression_source: args.suppressions_file.as_deref(),
                 auto_seed: !args.no_auto_seed,
                 base_code: baseline_code.as_deref(),
-                base_source_file: baseline_path.to_str(),
-                base_project_dir: baseline_temp.path().to_str(),
+                base_source_file: has_baseline.then(|| baseline_path.to_str()).flatten(),
+                base_project_dir: has_baseline
+                    .then(|| baseline_temp.path().to_str())
+                    .flatten(),
                 source_file: Some(prepared.absolute_string.as_str()),
                 output_dir: args.output_dir.as_deref(),
                 report_level: args.report_level,
@@ -574,7 +835,31 @@ pub(super) async fn run_ci_for_repo(
     }
 
     if !skipped_files.is_empty() {
+        verdict = aggregate_verdict(verdict, VerificationVerdict::Inconclusive);
+    }
+    if files.is_empty() {
         verdict = VerificationVerdict::Inconclusive;
+        if !skipped_files.is_empty() {
+            selection.no_work_reason = Some("all_selected_files_skipped".into());
+            selection.no_work_guidance = Some(format!(
+                "All {} selected eligible file(s) were unavailable on disk and skipped; zero files were verified.",
+                skipped_files.len()
+            ));
+        } else if selection.discovered_changed_paths > 0 {
+            selection.no_work_reason = Some("no_eligible_source_files".into());
+            selection.no_work_guidance = Some(format!(
+                "Detected {} changed path(s) ({} unsupported, {} excluded) with zero eligible Python/TypeScript source files; no behavioral verification occurred.",
+                selection.discovered_changed_paths,
+                selection.unsupported_changed_files.len(),
+                selection.excluded_files.len()
+            ));
+        } else {
+            selection.no_work_reason = Some("no_changed_files".into());
+            selection.no_work_guidance = Some(
+                "No committed or working-tree changes were detected against the selected base revision; zero files were verified."
+                    .into(),
+            );
+        }
     }
     let test_quality = args.test_quality_max_mutants.map(|max_mutants| {
         ci_test_quality_summary(
@@ -595,6 +880,7 @@ pub(super) async fn run_ci_for_repo(
         changed_files: changed_files.len(),
         checked_files: files.len(),
         skipped_files,
+        selection,
         files,
         test_quality,
         verdict,
@@ -682,9 +968,30 @@ pub(super) fn render_ci_human(result: &CiRunResult) -> String {
         result.checked_files,
         result.skipped_files.len()
     ));
+    if result.selection.discovered_changed_paths > 0
+        || !result.selection.tracked_worktree_files.is_empty()
+        || !result.selection.untracked_eligible_files.is_empty()
+        || !result.selection.unsupported_changed_files.is_empty()
+        || !result.selection.excluded_files.is_empty()
+    {
+        out.push_str(&format!(
+            "Selection: committed={}, worktree={}, untracked_eligible={}, unsupported={}, excluded={}\n",
+            result.selection.committed_diff_files.len(),
+            result.selection.tracked_worktree_files.len(),
+            result.selection.untracked_eligible_files.len(),
+            result.selection.unsupported_changed_files.len(),
+            result.selection.excluded_files.len(),
+        ));
+    }
     out.push_str(&format!("Gates: {}\n", result.gates.join(", ")));
     if !result.skipped_files.is_empty() {
         out.push_str(&format!("Skipped: {}\n", result.skipped_files.join(", ")));
+    }
+    if let Some(reason) = &result.selection.no_work_reason {
+        out.push_str(&format!("No-work reason: {reason}\n"));
+    }
+    if let Some(guidance) = &result.selection.no_work_guidance {
+        out.push_str(&format!("Guidance: {guidance}\n"));
     }
     if let Some(summary) = &result.test_quality {
         out.push_str(&format!(
@@ -886,6 +1193,17 @@ pub(super) fn render_ci_github(result: &CiRunResult) -> String {
             }
         }
     }
+    if let Some(reason) = &result.selection.no_work_reason {
+        let guidance = result
+            .selection
+            .no_work_guidance
+            .as_deref()
+            .unwrap_or("Zero eligible files were verified.");
+        lines.push(format!(
+            "::warning ::{}",
+            github_escape(&format!("{reason}: {guidance}"))
+        ));
+    }
     if let Some(summary) = &result.test_quality {
         lines.push(format!(
             "court-jester test quality: {}",
@@ -903,6 +1221,7 @@ pub(super) fn render_ci_github(result: &CiRunResult) -> String {
 
 pub(super) fn ci_json_value(result: &CiRunResult, report_level: ReportLevel) -> serde_json::Value {
     let mut value = serde_json::json!({
+        "tool": ToolProvenance::current(),
         "base": result.base,
         "head": result.head,
         "base_commit": result.base_commit,
@@ -911,9 +1230,13 @@ pub(super) fn ci_json_value(result: &CiRunResult, report_level: ReportLevel) -> 
         "candidate_workspace": result.candidate_workspace,
         "gates": result.gates,
         "verdict": result.verdict,
+        "discovered_changed_paths": result.selection.discovered_changed_paths,
         "changed_files": result.changed_files,
         "checked_files": result.checked_files,
         "skipped_files": result.skipped_files,
+        "unsupported_changed_files": result.selection.unsupported_changed_files,
+        "excluded_files": result.selection.excluded_files,
+        "selection": result.selection,
         "files": result.files.iter().map(|file| CiJsonFileResult {
             file: file.file.clone(),
             language: ci_language_name(&file.language).to_string(),
@@ -922,6 +1245,12 @@ pub(super) fn ci_json_value(result: &CiRunResult, report_level: ReportLevel) -> 
             report: tools::verify::report_json_value(&file.report, report_level),
         }).collect::<Vec<_>>(),
     });
+    if let Some(reason) = &result.selection.no_work_reason {
+        value["no_work_reason"] = serde_json::Value::String(reason.clone());
+    }
+    if let Some(guidance) = &result.selection.no_work_guidance {
+        value["no_work_guidance"] = serde_json::Value::String(guidance.clone());
+    }
     if let Some(summary) = &result.test_quality {
         value["test_quality"] =
             serde_json::to_value(summary).expect("test-quality summary serialization cannot fail");

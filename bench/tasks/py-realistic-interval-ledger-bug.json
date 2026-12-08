@@ -1,0 +1,50 @@
+{
+  "id": "py-realistic-interval-ledger-bug",
+  "title": "Interval ledger closed-domain tag crash and window coverage bounds",
+  "repo_fixture": "realistic_py_interval_ledger",
+  "prompt": "Fix ledger.py so format_window_tag handles every declared Granularity literal without crashing and coverage_ratio safely handles degenerate/inverted [floor, ceiling] bounds while clamping intervals to the requested window.",
+  "language": "python",
+  "bucket": "runtime_boundary",
+  "verify_paths": [
+    "ledger.py"
+  ],
+  "public_check_commands": [
+    [
+      "python3",
+      "tests/public_checks.py"
+    ]
+  ],
+  "hidden_check_command": [
+    "python3",
+    "{bench_root}/evaluators/realistic_py_interval_ledger_hidden.py",
+    "{workspace}"
+  ],
+  "gold_patch_path": "gold/ledger_fix.patch",
+  "gold_changed_files": [
+    "ledger.py"
+  ],
+  "expected_files": [
+    "ledger.py"
+  ],
+  "family": "realistic_repair",
+  "bug_class": "runtime_boundary",
+  "bug_surface": "closed_domain_and_arithmetic_bounds",
+  "difficulty": "medium",
+  "golden_patch_description": "Add missing 'd' suffix for 'day' granularity and guard/clamp coverage_ratio to [floor, ceiling].",
+  "expected_verify_outcome": "fail",
+  "expected_verify_failure_kinds": [
+    "exception"
+  ],
+  "expected_hidden_failure_without_fix": true,
+  "expected_public_failure_without_fix": false,
+  "uses_project_dir": true,
+  "uses_relative_imports": false,
+  "cross_file": false,
+  "tags": [
+    "python",
+    "realistic",
+    "heuristic_free",
+    "closed_domain",
+    "runtime_boundary"
+  ]
+}

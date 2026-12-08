@@ -1,0 +1,892 @@
+{
+  "binary_sha256": "a7f192dd4f48abed3aae711fa601a632f6be31ac79dd40c58150384d0e4f4f29",
+  "candidate_sha256": "d2128d36aff584d79f9c202cfad77875d2b33f57318dbf4c84c1e718c2c8505e",
+  "compatibility": {
+    "checks": 22018,
+    "seed": 20261019,
+    "status": "passed"
+  },
+  "description": "Source-informed reconstruction; zero-case mutation deliberately seeded, not an organic agent error.",
+  "platform": "macOS-27.0-arm64-arm-64bit",
+  "python": "3.12.2",
+  "runs": {
+    "rebuilt_contract": {
+      "command": [
+        "/Users/spencerlee/court-jester-mcp/target/release/court-jester",
+        "verify",
+        "--file",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py",
+        "--language",
+        "python",
+        "--project-dir",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s",
+        "--report-level",
+        "minimal",
+        "--timeout-seconds",
+        "20",
+        "--test-file",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/check_contract.py"
+      ],
+      "exit_code": 0,
+      "report": {
+        "candidate": {
+          "content_sha256": "d2128d36aff584d79f9c202cfad77875d2b33f57318dbf4c84c1e718c2c8505e",
+          "source_file": "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py"
+        },
+        "diagnostics": [],
+        "diagnostics_summary": null,
+        "report_path": null,
+        "schema_version": 3,
+        "stages": [
+          {
+            "duration_ms": 0,
+            "name": "parse",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "diagnostics": [],
+              "runner_diagnostics": [],
+              "runner_failed": false,
+              "unavailable": true
+            },
+            "duration_ms": 1,
+            "name": "lint",
+            "status": "advisory"
+          },
+          {
+            "duration_ms": 0,
+            "name": "project_adapter",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "counts": {
+                "blocked_module_load": 0,
+                "checked_direct": 0,
+                "checked_via_authoritative_test": 0,
+                "checked_via_caller": 0,
+                "checked_via_factory": 0,
+                "reached_direct": 0,
+                "reached_via_authoritative_test": 0,
+                "reached_via_factory": 0,
+                "skipped_diff_filtered": 0,
+                "skipped_internal_helper": 0,
+                "skipped_method": 5,
+                "skipped_nested": 0,
+                "skipped_no_fuzzable_surface": 0,
+                "skipped_private_name": 0,
+                "skipped_unsupported_type": 0
+              },
+              "diff_scoped": false,
+              "inferred_context_properties": {},
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 7,
+                "invalid_case_count": 0,
+                "source_kind_counts": {
+                  "default_value": 1,
+                  "type_annotation": 7,
+                  "validation_guard": 3
+                },
+                "valid_case_count": 3
+              },
+              "seed_input_count": 0,
+              "seed_sources": [],
+              "seeded_functions": 0
+            },
+            "duration_ms": 0,
+            "name": "coverage",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "evaluated_oracles": 0,
+              "findings": [],
+              "findings_omitted": {
+                "active": 0,
+                "suppressed": 0
+              },
+              "findings_summary": {},
+              "generated_cases": 0,
+              "no_inputs_reached": 0,
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 0,
+                "invalid_case_count": 0,
+                "source_kind_counts": {},
+                "valid_case_count": 0
+              },
+              "reason": "no_fuzzable_targets",
+              "runtime": null,
+              "skipped": true,
+              "suppressed_findings": [],
+              "valid_invocations": 0
+            },
+            "duration_ms": 0,
+            "message": "Execution skipped because no fuzzable targets produced runnable cases",
+            "name": "execute",
+            "status": "skipped"
+          },
+          {
+            "duration_ms": 437,
+            "name": "test",
+            "status": "passed"
+          },
+          {
+            "duration_ms": 0,
+            "name": "outcome_matrix",
+            "status": "passed"
+          }
+        ],
+        "strength": "authoritative_tests",
+        "summary": {
+          "complexity_violations": 0,
+          "coverage": {
+            "behaviorally_checked": 0,
+            "blocked": 0,
+            "no_inputs_reached": 0,
+            "reached_only": 0,
+            "required": 0,
+            "skipped": 5
+          },
+          "diagnostics": {
+            "advisory": 0,
+            "blocking": 0,
+            "gating": 0,
+            "total": 0
+          },
+          "findings": {
+            "advisory": 0,
+            "gating": 0,
+            "occurrences": 0,
+            "suppressed": 0,
+            "total": 0
+          },
+          "functions_analyzed": 5,
+          "functions_blocked_module_load": 0,
+          "functions_fuzzed": 0,
+          "functions_skipped": 5,
+          "fuzz_no_inputs_reached": 0,
+          "fuzz_pass": 0,
+          "lint_issues": 0,
+          "lint_runner_failures": 0,
+          "suppressed_complexity_violations": 0,
+          "suppressed_portability_warnings": 0
+        },
+        "tool": {
+          "name": "court-jester",
+          "version": "0.2.17"
+        },
+        "verdict": "pass"
+      },
+      "stderr": "",
+      "wall_seconds": 0.45037125004455447
+    },
+    "rebuilt_no_contract": {
+      "command": [
+        "/Users/spencerlee/court-jester-mcp/target/release/court-jester",
+        "verify",
+        "--file",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py",
+        "--language",
+        "python",
+        "--project-dir",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s",
+        "--report-level",
+        "minimal",
+        "--timeout-seconds",
+        "20"
+      ],
+      "exit_code": 3,
+      "report": {
+        "candidate": {
+          "content_sha256": "d2128d36aff584d79f9c202cfad77875d2b33f57318dbf4c84c1e718c2c8505e",
+          "source_file": "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py"
+        },
+        "diagnostics": [],
+        "diagnostics_summary": null,
+        "report_path": null,
+        "schema_version": 3,
+        "stages": [
+          {
+            "duration_ms": 0,
+            "name": "parse",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "diagnostics": [],
+              "runner_diagnostics": [],
+              "runner_failed": false,
+              "unavailable": true
+            },
+            "duration_ms": 0,
+            "name": "lint",
+            "status": "advisory"
+          },
+          {
+            "duration_ms": 0,
+            "name": "project_adapter",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "counts": {
+                "blocked_module_load": 0,
+                "checked_direct": 0,
+                "checked_via_authoritative_test": 0,
+                "checked_via_caller": 0,
+                "checked_via_factory": 0,
+                "reached_direct": 0,
+                "reached_via_authoritative_test": 0,
+                "reached_via_factory": 0,
+                "skipped_diff_filtered": 0,
+                "skipped_internal_helper": 0,
+                "skipped_method": 5,
+                "skipped_nested": 0,
+                "skipped_no_fuzzable_surface": 0,
+                "skipped_private_name": 0,
+                "skipped_unsupported_type": 0
+              },
+              "diff_scoped": false,
+              "inferred_context_properties": {},
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 7,
+                "invalid_case_count": 0,
+                "source_kind_counts": {
+                  "default_value": 1,
+                  "type_annotation": 7,
+                  "validation_guard": 3
+                },
+                "valid_case_count": 3
+              },
+              "seed_input_count": 0,
+              "seed_sources": [],
+              "seeded_functions": 0
+            },
+            "duration_ms": 0,
+            "name": "coverage",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "evaluated_oracles": 0,
+              "findings": [],
+              "findings_omitted": {
+                "active": 0,
+                "suppressed": 0
+              },
+              "findings_summary": {},
+              "generated_cases": 0,
+              "no_inputs_reached": 0,
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 0,
+                "invalid_case_count": 0,
+                "source_kind_counts": {},
+                "valid_case_count": 0
+              },
+              "reason": "no_fuzzable_targets",
+              "runtime": null,
+              "skipped": true,
+              "suppressed_findings": [],
+              "valid_invocations": 0
+            },
+            "duration_ms": 0,
+            "message": "Execution skipped because no fuzzable targets produced runnable cases",
+            "name": "execute",
+            "status": "skipped"
+          },
+          {
+            "duration_ms": 0,
+            "name": "outcome_matrix",
+            "status": "passed"
+          }
+        ],
+        "strength": "static_checked",
+        "summary": {
+          "complexity_violations": 0,
+          "coverage": {
+            "behaviorally_checked": 0,
+            "blocked": 0,
+            "no_inputs_reached": 0,
+            "reached_only": 0,
+            "required": 0,
+            "skipped": 5
+          },
+          "diagnostics": {
+            "advisory": 0,
+            "blocking": 0,
+            "gating": 0,
+            "total": 0
+          },
+          "findings": {
+            "advisory": 0,
+            "gating": 0,
+            "occurrences": 0,
+            "suppressed": 0,
+            "total": 0
+          },
+          "functions_analyzed": 5,
+          "functions_blocked_module_load": 0,
+          "functions_fuzzed": 0,
+          "functions_skipped": 5,
+          "fuzz_no_inputs_reached": 0,
+          "fuzz_pass": 0,
+          "lint_issues": 0,
+          "lint_runner_failures": 0,
+          "suppressed_complexity_violations": 0,
+          "suppressed_portability_warnings": 0
+        },
+        "tool": {
+          "name": "court-jester",
+          "version": "0.2.17"
+        },
+        "verdict": "inconclusive"
+      },
+      "stderr": "",
+      "wall_seconds": 0.011312874965369701
+    },
+    "repaired_contract": {
+      "command": [
+        "/Users/spencerlee/court-jester-mcp/target/release/court-jester",
+        "verify",
+        "--file",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py",
+        "--language",
+        "python",
+        "--project-dir",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s",
+        "--report-level",
+        "minimal",
+        "--timeout-seconds",
+        "20",
+        "--test-file",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/check_contract.py"
+      ],
+      "exit_code": 0,
+      "report": {
+        "candidate": {
+          "content_sha256": "d2128d36aff584d79f9c202cfad77875d2b33f57318dbf4c84c1e718c2c8505e",
+          "source_file": "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py"
+        },
+        "diagnostics": [],
+        "diagnostics_summary": null,
+        "report_path": null,
+        "schema_version": 3,
+        "stages": [
+          {
+            "duration_ms": 0,
+            "name": "parse",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "diagnostics": [],
+              "runner_diagnostics": [],
+              "runner_failed": false,
+              "unavailable": true
+            },
+            "duration_ms": 0,
+            "name": "lint",
+            "status": "advisory"
+          },
+          {
+            "duration_ms": 0,
+            "name": "project_adapter",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "counts": {
+                "blocked_module_load": 0,
+                "checked_direct": 0,
+                "checked_via_authoritative_test": 0,
+                "checked_via_caller": 0,
+                "checked_via_factory": 0,
+                "reached_direct": 0,
+                "reached_via_authoritative_test": 0,
+                "reached_via_factory": 0,
+                "skipped_diff_filtered": 0,
+                "skipped_internal_helper": 0,
+                "skipped_method": 5,
+                "skipped_nested": 0,
+                "skipped_no_fuzzable_surface": 0,
+                "skipped_private_name": 0,
+                "skipped_unsupported_type": 0
+              },
+              "diff_scoped": false,
+              "inferred_context_properties": {},
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 7,
+                "invalid_case_count": 0,
+                "source_kind_counts": {
+                  "default_value": 1,
+                  "type_annotation": 7,
+                  "validation_guard": 3
+                },
+                "valid_case_count": 3
+              },
+              "seed_input_count": 0,
+              "seed_sources": [],
+              "seeded_functions": 0
+            },
+            "duration_ms": 0,
+            "name": "coverage",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "evaluated_oracles": 0,
+              "findings": [],
+              "findings_omitted": {
+                "active": 0,
+                "suppressed": 0
+              },
+              "findings_summary": {},
+              "generated_cases": 0,
+              "no_inputs_reached": 0,
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 0,
+                "invalid_case_count": 0,
+                "source_kind_counts": {},
+                "valid_case_count": 0
+              },
+              "reason": "no_fuzzable_targets",
+              "runtime": null,
+              "skipped": true,
+              "suppressed_findings": [],
+              "valid_invocations": 0
+            },
+            "duration_ms": 0,
+            "message": "Execution skipped because no fuzzable targets produced runnable cases",
+            "name": "execute",
+            "status": "skipped"
+          },
+          {
+            "duration_ms": 440,
+            "name": "test",
+            "status": "passed"
+          },
+          {
+            "duration_ms": 0,
+            "name": "outcome_matrix",
+            "status": "passed"
+          }
+        ],
+        "strength": "authoritative_tests",
+        "summary": {
+          "complexity_violations": 0,
+          "coverage": {
+            "behaviorally_checked": 0,
+            "blocked": 0,
+            "no_inputs_reached": 0,
+            "reached_only": 0,
+            "required": 0,
+            "skipped": 5
+          },
+          "diagnostics": {
+            "advisory": 0,
+            "blocking": 0,
+            "gating": 0,
+            "total": 0
+          },
+          "findings": {
+            "advisory": 0,
+            "gating": 0,
+            "occurrences": 0,
+            "suppressed": 0,
+            "total": 0
+          },
+          "functions_analyzed": 5,
+          "functions_blocked_module_load": 0,
+          "functions_fuzzed": 0,
+          "functions_skipped": 5,
+          "fuzz_no_inputs_reached": 0,
+          "fuzz_pass": 0,
+          "lint_issues": 0,
+          "lint_runner_failures": 0,
+          "suppressed_complexity_violations": 0,
+          "suppressed_portability_warnings": 0
+        },
+        "tool": {
+          "name": "court-jester",
+          "version": "0.2.17"
+        },
+        "verdict": "pass"
+      },
+      "stderr": "",
+      "wall_seconds": 0.45232224999926984
+    },
+    "seeded_zero_bug_contract": {
+      "command": [
+        "/Users/spencerlee/court-jester-mcp/target/release/court-jester",
+        "verify",
+        "--file",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py",
+        "--language",
+        "python",
+        "--project-dir",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s",
+        "--report-level",
+        "minimal",
+        "--timeout-seconds",
+        "20",
+        "--test-file",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/check_contract.py"
+      ],
+      "exit_code": 1,
+      "report": {
+        "candidate": {
+          "content_sha256": "204b368a56b9f54262dcb2e85ce9d8e600c78a9554a183e57657a863b503adbb",
+          "source_file": "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py"
+        },
+        "diagnostics": [
+          {
+            "component": "authoritative_test_runner",
+            "domain": "target_code",
+            "impact": "gating",
+            "kind": "assertion_failure",
+            "message": "Traceback (most recent call last):\n  File \"/private/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/.tmpz0Ywpq/check_contract.py\", line 64, in <module>\n    print(json.dumps(check(), sort_keys=True))\n                     ^^^^^^^\n  File \"/private/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/.tmpz0Ywpq/check_contract.py\", line 39, in check\n    assert left.encode(number) == expected, (name, number, 'encode')\nAssertionError: ('base2', 0, 'encode')\n"
+          }
+        ],
+        "diagnostics_summary": {
+          "advisory": 0,
+          "blocking": 0,
+          "by_domain": {
+            "target_code": 1
+          },
+          "by_kind": {
+            "assertion_failure": 1
+          },
+          "gating": 1,
+          "total": 1
+        },
+        "report_path": null,
+        "schema_version": 3,
+        "stages": [
+          {
+            "duration_ms": 0,
+            "name": "parse",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "diagnostics": [],
+              "runner_diagnostics": [],
+              "runner_failed": false,
+              "unavailable": true
+            },
+            "duration_ms": 0,
+            "name": "lint",
+            "status": "advisory"
+          },
+          {
+            "duration_ms": 0,
+            "name": "project_adapter",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "counts": {
+                "blocked_module_load": 0,
+                "checked_direct": 0,
+                "checked_via_authoritative_test": 0,
+                "checked_via_caller": 0,
+                "checked_via_factory": 0,
+                "reached_direct": 0,
+                "reached_via_authoritative_test": 0,
+                "reached_via_factory": 0,
+                "skipped_diff_filtered": 0,
+                "skipped_internal_helper": 0,
+                "skipped_method": 5,
+                "skipped_nested": 0,
+                "skipped_no_fuzzable_surface": 0,
+                "skipped_private_name": 0,
+                "skipped_unsupported_type": 0
+              },
+              "diff_scoped": false,
+              "inferred_context_properties": {},
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 7,
+                "invalid_case_count": 0,
+                "source_kind_counts": {
+                  "default_value": 1,
+                  "type_annotation": 7,
+                  "validation_guard": 3
+                },
+                "valid_case_count": 3
+              },
+              "seed_input_count": 0,
+              "seed_sources": [],
+              "seeded_functions": 0
+            },
+            "duration_ms": 0,
+            "name": "coverage",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "evaluated_oracles": 0,
+              "findings": [],
+              "findings_omitted": {
+                "active": 0,
+                "suppressed": 0
+              },
+              "findings_summary": {},
+              "generated_cases": 0,
+              "no_inputs_reached": 0,
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 0,
+                "invalid_case_count": 0,
+                "source_kind_counts": {},
+                "valid_case_count": 0
+              },
+              "reason": "no_fuzzable_targets",
+              "runtime": null,
+              "skipped": true,
+              "suppressed_findings": [],
+              "valid_invocations": 0
+            },
+            "duration_ms": 0,
+            "message": "Execution skipped because no fuzzable targets produced runnable cases",
+            "name": "execute",
+            "status": "skipped"
+          },
+          {
+            "duration_ms": 58,
+            "message": "Traceback (most recent call last):\n  File \"/private/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/.tmpz0Ywpq/check_contract.py\", line 64, in <module>\n    print(json.dumps(check(), sort_keys=True))\n                     ^^^^^^^\n  File \"/private/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/.tmpz0Ywpq/check_contract.py\", line 39, in check\n    assert left.encode(number) == expected, (name, number, 'encode')\nAssertionError: ('base2', 0, 'encode')\n",
+            "name": "test",
+            "status": "failed"
+          },
+          {
+            "duration_ms": 0,
+            "name": "outcome_matrix",
+            "status": "passed"
+          }
+        ],
+        "strength": "static_checked",
+        "summary": {
+          "complexity_violations": 0,
+          "coverage": {
+            "behaviorally_checked": 0,
+            "blocked": 0,
+            "no_inputs_reached": 0,
+            "reached_only": 0,
+            "required": 0,
+            "skipped": 5
+          },
+          "diagnostics": {
+            "advisory": 0,
+            "blocking": 0,
+            "by_domain": {
+              "target_code": 1
+            },
+            "by_kind": {
+              "assertion_failure": 1
+            },
+            "gating": 1,
+            "total": 1
+          },
+          "findings": {
+            "advisory": 0,
+            "gating": 0,
+            "occurrences": 0,
+            "suppressed": 0,
+            "total": 0
+          },
+          "functions_analyzed": 5,
+          "functions_blocked_module_load": 0,
+          "functions_fuzzed": 0,
+          "functions_skipped": 5,
+          "fuzz_no_inputs_reached": 0,
+          "fuzz_pass": 0,
+          "lint_issues": 0,
+          "lint_runner_failures": 0,
+          "suppressed_complexity_violations": 0,
+          "suppressed_portability_warnings": 0
+        },
+        "tool": {
+          "name": "court-jester",
+          "version": "0.2.17"
+        },
+        "verdict": "fail"
+      },
+      "stderr": "",
+      "wall_seconds": 0.06886008311994374
+    },
+    "seeded_zero_bug_no_contract": {
+      "command": [
+        "/Users/spencerlee/court-jester-mcp/target/release/court-jester",
+        "verify",
+        "--file",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py",
+        "--language",
+        "python",
+        "--project-dir",
+        "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s",
+        "--report-level",
+        "minimal",
+        "--timeout-seconds",
+        "20"
+      ],
+      "exit_code": 3,
+      "report": {
+        "candidate": {
+          "content_sha256": "204b368a56b9f54262dcb2e85ce9d8e600c78a9554a183e57657a863b503adbb",
+          "source_file": "/var/folders/yh/rsct3x5n68lgy09fdkywfl4h0000gn/T/cj-baseconv-rebuild-6pdsrd0s/baseconv.py"
+        },
+        "diagnostics": [],
+        "diagnostics_summary": null,
+        "report_path": null,
+        "schema_version": 3,
+        "stages": [
+          {
+            "duration_ms": 0,
+            "name": "parse",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "diagnostics": [],
+              "runner_diagnostics": [],
+              "runner_failed": false,
+              "unavailable": true
+            },
+            "duration_ms": 0,
+            "name": "lint",
+            "status": "advisory"
+          },
+          {
+            "duration_ms": 0,
+            "name": "project_adapter",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "counts": {
+                "blocked_module_load": 0,
+                "checked_direct": 0,
+                "checked_via_authoritative_test": 0,
+                "checked_via_caller": 0,
+                "checked_via_factory": 0,
+                "reached_direct": 0,
+                "reached_via_authoritative_test": 0,
+                "reached_via_factory": 0,
+                "skipped_diff_filtered": 0,
+                "skipped_internal_helper": 0,
+                "skipped_method": 5,
+                "skipped_nested": 0,
+                "skipped_no_fuzzable_surface": 0,
+                "skipped_private_name": 0,
+                "skipped_unsupported_type": 0
+              },
+              "diff_scoped": false,
+              "inferred_context_properties": {},
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 7,
+                "invalid_case_count": 0,
+                "source_kind_counts": {
+                  "default_value": 1,
+                  "type_annotation": 7,
+                  "validation_guard": 3
+                },
+                "valid_case_count": 3
+              },
+              "seed_input_count": 0,
+              "seed_sources": [],
+              "seeded_functions": 0
+            },
+            "duration_ms": 0,
+            "name": "coverage",
+            "status": "passed"
+          },
+          {
+            "detail": {
+              "evaluated_oracles": 0,
+              "findings": [],
+              "findings_omitted": {
+                "active": 0,
+                "suppressed": 0
+              },
+              "findings_summary": {},
+              "generated_cases": 0,
+              "no_inputs_reached": 0,
+              "plan": {
+                "closed_domain_param_count": 0,
+                "domain_param_count": 0,
+                "invalid_case_count": 0,
+                "source_kind_counts": {},
+                "valid_case_count": 0
+              },
+              "reason": "no_fuzzable_targets",
+              "runtime": null,
+              "skipped": true,
+              "suppressed_findings": [],
+              "valid_invocations": 0
+            },
+            "duration_ms": 0,
+            "message": "Execution skipped because no fuzzable targets produced runnable cases",
+            "name": "execute",
+            "status": "skipped"
+          },
+          {
+            "duration_ms": 0,
+            "name": "outcome_matrix",
+            "status": "passed"
+          }
+        ],
+        "strength": "static_checked",
+        "summary": {
+          "complexity_violations": 0,
+          "coverage": {
+            "behaviorally_checked": 0,
+            "blocked": 0,
+            "no_inputs_reached": 0,
+            "reached_only": 0,
+            "required": 0,
+            "skipped": 5
+          },
+          "diagnostics": {
+            "advisory": 0,
+            "blocking": 0,
+            "gating": 0,
+            "total": 0
+          },
+          "findings": {
+            "advisory": 0,
+            "gating": 0,
+            "occurrences": 0,
+            "suppressed": 0,
+            "total": 0
+          },
+          "functions_analyzed": 5,
+          "functions_blocked_module_load": 0,
+          "functions_fuzzed": 0,
+          "functions_skipped": 5,
+          "fuzz_no_inputs_reached": 0,
+          "fuzz_pass": 0,
+          "lint_issues": 0,
+          "lint_runner_failures": 0,
+          "suppressed_complexity_violations": 0,
+          "suppressed_portability_warnings": 0
+        },
+        "tool": {
+          "name": "court-jester",
+          "version": "0.2.17"
+        },
+        "verdict": "inconclusive"
+      },
+      "stderr": "",
+      "wall_seconds": 0.010015832958742976
+    }
+  },
+  "schema_version": 1
+}

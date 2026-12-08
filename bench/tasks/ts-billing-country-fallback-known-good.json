@@ -1,0 +1,16 @@
+{
+  "id": "ts-billing-country-fallback-known-good",
+  "title": "Known-good TypeScript billing country fallback",
+  "repo_fixture": "mini_ts_billing_service_fixed",
+  "prompt": "The billing country implementation is already correct for missing and blank nested values.",
+  "language": "typescript",
+  "bucket": "known_good_corpus",
+  "verify_paths": ["billing.ts"],
+  "hidden_check_command": [
+    "python",
+    "{bench_root}/evaluators/ts_billing_country_hidden.py",
+    "{workspace}"
+  ],
+  "expected_files": ["billing.ts"],
+  "tags": ["typescript", "known_good", "fallback", "nested", "control"]
+}

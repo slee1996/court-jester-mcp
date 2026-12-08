@@ -1,5 +1,6 @@
 
 let _seed = 42;
+let _CJ_SELECTED_ONLY = ["1", "true", "yes"].includes((process.env.COURT_JESTER_LLM_PLATEAU_SELECTED_ONLY ?? "").trim().toLowerCase());
 let _cjSequence = 0;
 let _cjCompletedUnits = 0;
 function _cjEvent(event: string, data?: unknown): void {
@@ -57,7 +58,7 @@ function _fuzzUnicodeScalar(): string {
 }
 function _fuzzStr(): string {
   const pools = [
-    "", "hello world", "café résumé", "  whitespace  ", "\t\nnewlines",
+    "", "   ", "hello world", "café résumé", "  whitespace  ", "\t\nnewlines",
     "UPPER", "lower", "MiXeD", "special!@#$%^&*()", "12345", "-1.5",
     "a".repeat(200), "\xa0\xa0\xa0", "with\nnewlines\n",
     String.fromCharCode(...Array.from({length: _fuzzIntRange(0,20)}, () => _fuzzIntRange(32, 126))),
@@ -153,8 +154,20 @@ function _edgeCasesFor(typeName: string, _template?: unknown): unknown[] {
     "unknown_array": _EDGE_UNKNOWN_ARRAYS,
     "object": _EDGE_OBJECTS,
     "semver_version": _EDGE_SEMVER_OBJECTS,
+    "null": [null],
+    "undefined": [undefined],
   };
-  return m[typeName] || [];
+  if (!typeName) return [];
+  if (!typeName.includes("|")) return m[typeName] || [];
+  const nullish: unknown[] = [];
+  const primary: unknown[] = [];
+  for (const part of typeName.split("|")) {
+    const branch = m[part];
+    if (!branch) continue;
+    if (part === "null" || part === "undefined") nullish.push(...branch);
+    else primary.push(...branch);
+  }
+  return [...nullish, ...primary];
 }
 
 function _nanSafeEq(a: unknown, b: unknown): boolean {
@@ -174,10 +187,6 @@ function _containsNullish(value: unknown): boolean {
 function _stringLeaksNullish(value: string): boolean {
   const lower = value.toLowerCase();
   return lower.includes("null") || lower.includes("undefined");
-}
-
-function _asciiFold(value: string): string {
-  return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
 }
 
 function _cmpSign(value: unknown): number {
@@ -383,6 +392,15 @@ function _fuzzSeedRow(seedRows: _FuzzInput[]): _FuzzInput {
   return _fuzzRand() < 0.65
     ? { args: row, contractValid: seed.contractValid }
     : { args: row.map(_fuzzLikeSeed), contractValid: false };
+}
+function _spliceSeedWithGenerated(seedRows: _FuzzInput[], generated: unknown[]): _FuzzInput {
+  const seed = seedRows[_fuzzIntRange(0, seedRows.length - 1)];
+  const row = _cloneSeed(seed.args);
+  const limit = Math.min(row.length, generated.length);
+  if (limit === 0) return { args: generated, contractValid: false };
+  const index = _fuzzIntRange(0, limit - 1);
+  row[index] = generated[index];
+  return { args: row, contractValid: false };
 }
 
 const _cjCorpora = new Map<string, unknown[][]>();
@@ -794,6 +812,7 @@ function _fuzzOne(
   declaredProperties: string[] = [],
   sourceLine = 0,
   rejectionDomains: Array<[number, unknown[]]> = [],
+  seedOnly = false,
 ): boolean {
   let pass = 0, reject = 0, crash = 0, unclassified = 0;
   let firstCrash = "";
@@ -807,17 +826,36 @@ function _fuzzOne(
     allInputs.push({ args: omission, contractValid: false });
   }
   const edgePools: unknown[][] = [];
+  const baseRow = () => (seedOnly && seedRows.length > 0 ? _cloneSeed(seedRows[_fuzzIntRange(0, seedRows.length - 1)].args) : genArgs());
   for (let pi = 0; pi < paramTypes.length; pi++) {
-    const template = genArgs()[pi];
+    const template = baseRow()[pi];
     const edges = _edgeCasesFor(paramTypes[pi], template);
     edgePools.push(edges);
     for (const ev of edges) {
-      const row = genArgs();
-      row[pi] = _cloneSeed(ev);
-      allInputs.push({ args: row, contractValid: false });
+      const row = baseRow();
+      if (pi < row.length) {
+        row[pi] = _cloneSeed(ev);
+        allInputs.push({ args: row, contractValid: false });
+      }
     }
   }
-  if (seedRows.length === 0) {
+  if (!seedOnly && seedRows.length > 0 && paramTypes.length > 1) {
+    let seededEdgeRows = 0;
+    seededEdges: for (const seed of seedRows.slice(0, 4)) {
+      for (let pi = 0; pi < edgePools.length; pi++) {
+        for (const ev of edgePools[pi].slice(0, 8)) {
+          const row = _cloneSeed(seed.args);
+          if (pi < row.length) {
+            row[pi] = _cloneSeed(ev);
+            allInputs.push({ args: row, contractValid: false });
+            seededEdgeRows++;
+            if (seededEdgeRows >= 64) break seededEdges;
+          }
+        }
+      }
+    }
+  }
+  if (!seedOnly) {
     let pairwiseEdgeRows = 0;
     pairwiseEdges: for (let left = 0; left < edgePools.length; left++) {
       for (let right = left + 1; right < edgePools.length; right++) {
@@ -835,7 +873,15 @@ function _fuzzOne(
     }
   }
   for (let i = 0; i < iters; i++) {
-    allInputs.push(seedRows.length > 0 ? _fuzzSeedRow(seedRows) : { args: genArgs(), contractValid: false });
+    if (seedRows.length > 0 && seedOnly) {
+      allInputs.push(_fuzzSeedRow(seedRows));
+    } else if (seedRows.length > 0 && i % 3 === 0) {
+      allInputs.push(_fuzzSeedRow(seedRows));
+    } else if (seedRows.length > 0 && i % 3 === 1) {
+      allInputs.push(_spliceSeedWithGenerated(seedRows, genArgs()));
+    } else {
+      allInputs.push({ args: genArgs(), contractValid: false });
+    }
   }
   const maxCampaignInputs = allInputs.length + iters;
   for (let i = 0; i < allInputs.length; i++) {
@@ -849,7 +895,7 @@ function _fuzzOne(
       try {
         result = fn(_cloneSeed(args));
       } catch (error) {
-        contractTargetException = contractValid;
+        contractTargetException = contractValid || seedRows.some((seed) => seed.contractValid && _sameInput(args, seed.args));
         throw error;
       }
       checkingProperties = true;

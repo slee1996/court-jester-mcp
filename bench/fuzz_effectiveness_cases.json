@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "suite": "fuzz-effectiveness-v4",
+  "suite": "fuzz-effectiveness-v5",
   "cases": [
     {
       "id": "python-predicate-seed-crash",
@@ -204,6 +204,268 @@
       "kind": "control",
       "technique": "closed_domain_runtime_contract",
       "source": "repos/fuzz_effectiveness/typescript-admitted-runtime-control.ts",
+      "language": "typescript",
+      "expected_verdict": "pass",
+      "expected_stage": {
+        "name": "execute",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "python-nullable-seed-nonstarvation",
+      "kind": "observation",
+      "technique": "nullable_seed_nonstarvation",
+      "source": "repos/fuzz_effectiveness/v5/python_nullable_seed_crash.py",
+      "language": "python",
+      "expected_verdict": "inconclusive",
+      "expected_stage": {
+        "name": "execute",
+        "status": "inconclusive"
+      },
+      "expected_finding": {
+        "function": "leading_token",
+        "category": "exception",
+        "input_classification": "unknown"
+      }
+    },
+    {
+      "id": "typescript-nullable-seed-nonstarvation",
+      "kind": "observation",
+      "technique": "nullable_seed_nonstarvation",
+      "source": "repos/fuzz_effectiveness/v5/typescript_nullable_seed_crash.ts",
+      "language": "typescript",
+      "expected_verdict": "inconclusive",
+      "expected_stage": {
+        "name": "execute",
+        "status": "inconclusive"
+      },
+      "expected_finding": {
+        "function": "leadingToken",
+        "category": "exception",
+        "input_classification": "unknown"
+      }
+    },
+    {
+      "id": "python-nullable-closed-domain-seed-bug",
+      "kind": "mutation",
+      "technique": "nullable_seed_nonstarvation",
+      "source": "repos/fuzz_effectiveness/v5/python_nullable_closed_bug.py",
+      "language": "python",
+      "expected_verdict": "fail",
+      "expected_stage": {
+        "name": "execute",
+        "status": "failed"
+      },
+      "expected_finding": {
+        "function": "format_code",
+        "category": "exception",
+        "input_classification": "valid"
+      }
+    },
+    {
+      "id": "python-nullable-closed-domain-seed-control",
+      "kind": "control",
+      "technique": "nullable_seed_nonstarvation",
+      "source": "repos/fuzz_effectiveness/v5/python_nullable_closed_control.py",
+      "language": "python",
+      "expected_verdict": "pass",
+      "expected_stage": {
+        "name": "execute",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "typescript-nullable-closed-domain-seed-bug",
+      "kind": "mutation",
+      "technique": "nullable_seed_nonstarvation",
+      "source": "repos/fuzz_effectiveness/v5/typescript_nullable_closed_bug.ts",
+      "language": "typescript",
+      "expected_verdict": "fail",
+      "expected_stage": {
+        "name": "execute",
+        "status": "failed"
+      },
+      "expected_finding": {
+        "function": "formatCode",
+        "category": "exception",
+        "input_classification": "valid"
+      }
+    },
+    {
+      "id": "typescript-nullable-closed-domain-seed-control",
+      "kind": "control",
+      "technique": "nullable_seed_nonstarvation",
+      "source": "repos/fuzz_effectiveness/v5/typescript_nullable_closed_control.ts",
+      "language": "typescript",
+      "expected_verdict": "pass",
+      "expected_stage": {
+        "name": "execute",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "python-nonbool-equality-oracle-control",
+      "kind": "control",
+      "technique": "oracle_phase_separation",
+      "source": "repos/fuzz_effectiveness/v5/python_nonbool_array_control.py",
+      "language": "python",
+      "expected_verdict": "pass",
+      "expected_stage": {
+        "name": "execute",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "python-contract-differential-bug",
+      "kind": "mutation",
+      "technique": "reviewed_contract_differential",
+      "source": "repos/fuzz_effectiveness/v5/contract_diff_bug/codec.py",
+      "base_source": "repos/fuzz_effectiveness/v5/contract_diff_base/codec.py",
+      "contract": "repos/fuzz_effectiveness/v5/contract_diff.json",
+      "engine": "deterministic",
+      "max_calls": 128,
+      "seed": 1,
+      "language": "python",
+      "expected_verdict": "fail",
+      "expected_stage": {
+        "name": "contract",
+        "status": "failed"
+      },
+      "expected_contract_failure": {
+        "path": "encode_zigzag",
+        "oracle": "differential",
+        "admission": "in_domain"
+      }
+    },
+    {
+      "id": "python-contract-differential-control",
+      "kind": "control",
+      "technique": "reviewed_contract_differential",
+      "source": "repos/fuzz_effectiveness/v5/contract_diff_clean/codec.py",
+      "base_source": "repos/fuzz_effectiveness/v5/contract_diff_base/codec.py",
+      "contract": "repos/fuzz_effectiveness/v5/contract_diff.json",
+      "engine": "deterministic",
+      "max_calls": 128,
+      "seed": 1,
+      "language": "python",
+      "expected_verdict": "pass",
+      "expected_stage": {
+        "name": "contract",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "python-contract-roundtrip-bug",
+      "kind": "mutation",
+      "technique": "reviewed_contract_property",
+      "source": "repos/fuzz_effectiveness/v5/contract_roundtrip_bug.py",
+      "contract": "repos/fuzz_effectiveness/v5/contract_roundtrip.json",
+      "engine": "deterministic",
+      "max_calls": 128,
+      "seed": 1,
+      "language": "python",
+      "expected_verdict": "fail",
+      "expected_stage": {
+        "name": "contract",
+        "status": "failed"
+      },
+      "expected_contract_failure": {
+        "path": "decode_zigzag",
+        "oracle": "round_trip",
+        "admission": "in_domain"
+      }
+    },
+    {
+      "id": "python-contract-roundtrip-control",
+      "kind": "control",
+      "technique": "reviewed_contract_property",
+      "source": "repos/fuzz_effectiveness/v5/contract_roundtrip_clean.py",
+      "contract": "repos/fuzz_effectiveness/v5/contract_roundtrip.json",
+      "engine": "deterministic",
+      "max_calls": 128,
+      "seed": 1,
+      "language": "python",
+      "expected_verdict": "pass",
+      "expected_stage": {
+        "name": "contract",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "python-unsupported-collaborator-abstention",
+      "kind": "observation",
+      "technique": "clean_abstention_control",
+      "source": "repos/fuzz_effectiveness/v5/python_unsupported_collaborator.py",
+      "language": "python",
+      "forbid_findings": true,
+      "expected_verdict": "inconclusive",
+      "expected_stage": {
+        "name": "coverage",
+        "status": "inconclusive"
+      }
+    },
+    {
+      "id": "typescript-unsupported-collaborator-abstention",
+      "kind": "observation",
+      "technique": "clean_abstention_control",
+      "source": "repos/fuzz_effectiveness/v5/typescript_unsupported_collaborator.ts",
+      "language": "typescript",
+      "forbid_findings": true,
+      "expected_verdict": "inconclusive",
+      "expected_stage": {
+        "name": "coverage",
+        "status": "inconclusive"
+      }
+    },
+    {
+      "id": "python-declared-sorted-permutation-bug",
+      "kind": "mutation",
+      "technique": "declared_property_directive",
+      "source": "repos/fuzz_effectiveness/v5/python_declared_property_bug.py",
+      "language": "python",
+      "expected_verdict": "fail",
+      "expected_stage": {
+        "name": "execute",
+        "status": "failed"
+      },
+      "expected_finding": {
+        "function": "arrange_items",
+        "category": "property"
+      }
+    },
+    {
+      "id": "python-declared-sorted-permutation-control",
+      "kind": "control",
+      "technique": "declared_property_directive",
+      "source": "repos/fuzz_effectiveness/v5/python_declared_property_control.py",
+      "language": "python",
+      "expected_verdict": "pass",
+      "expected_stage": {
+        "name": "execute",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "typescript-declared-sorted-permutation-bug",
+      "kind": "mutation",
+      "technique": "declared_property_directive",
+      "source": "repos/fuzz_effectiveness/v5/typescript_declared_property_bug.ts",
+      "language": "typescript",
+      "expected_verdict": "fail",
+      "expected_stage": {
+        "name": "execute",
+        "status": "failed"
+      },
+      "expected_finding": {
+        "function": "arrangeItems",
+        "category": "property"
+      }
+    },
+    {
+      "id": "typescript-declared-sorted-permutation-control",
+      "kind": "control",
+      "technique": "declared_property_directive",
+      "source": "repos/fuzz_effectiveness/v5/typescript_declared_property_control.ts",
       "language": "typescript",
       "expected_verdict": "pass",
       "expected_stage": {

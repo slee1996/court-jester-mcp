@@ -1,0 +1,52 @@
+{
+  "id": "ts-realistic-window-quota-authoritative",
+  "title": "Sliding-window quota expiry and pressure thresholds with authoritative Node tests",
+  "repo_fixture": "realistic_ts_window_quota",
+  "prompt": "Fix quota.ts so pruneWindow excludes events at or before nowMs - windowMs (ts > cutoff), and classifyPressure returns 'saturated' when limit <= 0 and 'elevated' when used / limit >= 0.75.",
+  "language": "typescript",
+  "bucket": "authoritative_mutation_sensitivity",
+  "verify_paths": [
+    "quota.ts"
+  ],
+  "verify_test_path": "tests/quota.test.ts",
+  "public_check_commands": [
+    [
+      "node",
+      "--test",
+      "tests/public.test.ts"
+    ]
+  ],
+  "hidden_check_command": [
+    "python3",
+    "{bench_root}/evaluators/realistic_ts_window_quota_hidden.py",
+    "{workspace}"
+  ],
+  "gold_patch_path": "gold/quota_fix.patch",
+  "gold_changed_files": [
+    "quota.ts"
+  ],
+  "expected_files": [
+    "quota.ts"
+  ],
+  "family": "realistic_repair",
+  "bug_class": "boundary_off_by_one",
+  "bug_surface": "authoritative_test_and_mutation",
+  "difficulty": "medium",
+  "golden_patch_description": "Use strict ts > cutoff in pruneWindow, guard limit <= 0 as saturated, and include 0.75 in elevated.",
+  "expected_verify_outcome": "fail",
+  "expected_verify_failure_kinds": [
+    "test"
+  ],
+  "expected_hidden_failure_without_fix": true,
+  "expected_public_failure_without_fix": false,
+  "uses_project_dir": true,
+  "uses_relative_imports": false,
+  "cross_file": false,
+  "tags": [
+    "typescript",
+    "realistic",
+    "heuristic_free",
+    "authoritative_tests",
+    "test_quality"
+  ]
+}

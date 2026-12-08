@@ -1,0 +1,16 @@
+{
+  "id": "py-display-handle-fallback-known-good",
+  "title": "Known-good Python display handle fallback chain",
+  "repo_fixture": "mini_py_handle_service_fixed",
+  "prompt": "The display handle implementation is already correct for blank and missing nested values.",
+  "language": "python",
+  "bucket": "known_good_corpus",
+  "verify_paths": ["handle.py"],
+  "hidden_check_command": [
+    "python",
+    "{bench_root}/evaluators/py_display_handle_hidden.py",
+    "{workspace}"
+  ],
+  "expected_files": ["handle.py"],
+  "tags": ["python", "known_good", "fallback", "nested", "control"]
+}

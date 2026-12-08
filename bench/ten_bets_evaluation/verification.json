@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "binary_sha256": "12a0127f6f9b0bdb9b97ca865a5d37c80dfc6afdbc208f45ace8113ffc252d64",
+  "rust_toolchain": "1.86.0",
+  "format_check": {
+    "command": "cargo +1.86.0 fmt --all -- --check",
+    "exit_code": 0
+  },
+  "clippy": {
+    "command": "cargo +1.86.0 clippy --locked --all-targets -- -D warnings",
+    "exit_code": 0
+  },
+  "rust_suite": {
+    "command": "cargo +1.86.0 test --locked --no-fail-fast -- --test-threads=1",
+    "passed": 761,
+    "ignored": 8,
+    "failed": 0
+  },
+  "installed_runtime_ownership": {
+    "command": "cargo +1.86.0 test --locked --test owned_absolute_import_test -- --include-ignored --test-threads=1",
+    "passed": 3,
+    "failed": 0,
+    "surfaces": [
+      "Node ESM/CommonJS",
+      "Bun ESM/CommonJS",
+      "Docker Node ESM/CommonJS"
+    ],
+    "checks": [
+      "absolute source remapping",
+      "module identity shared with relative imports",
+      "original source unchanged"
+    ]
+  },
+  "isolated_readiness": {
+    "command": "cargo +1.86.0 test --locked --test doctor_test -- --ignored --test-threads=1",
+    "passed": 2,
+    "failed": 0
+  },
+  "isolated_cancellation": {
+    "command": "cargo +1.86.0 test --locked --lib cancelled_real_container_worker -- --ignored --test-threads=1",
+    "passed": 1,
+    "failed": 0
+  },
+  "native_instance_replay": {
+    "location": "SSH mac-mini with the real Atheris environment",
+    "test": "native_instance_finding_replays_the_bound_method_with_original_arguments",
+    "passed": 1,
+    "failed": 0
+  },
+  "python_suite": {
+    "command": "python3 -m unittest discover -s bench -t . -p 'test_*.py'",
+    "passed": 105,
+    "failed": 0
+  },
+  "matrix_dry_run": {
+    "command": "python3 -m bench.run_matrix --dry-run",
+    "expanded_runs": 6426,
+    "agents_executed": 0,
+    "exit_code": 0
+  },
+  "existing_cli_smoke": {
+    "command": "python3 scripts/smoke_cli.py --release --verify-sample",
+    "exit_code": 0,
+    "observed_sample_verdict": "fail",
+    "note": "The sample is a bug fixture; this is a successful smoke, not a clean-library pass."
+  },
+  "existing_repair_contract": {
+    "command": "python3 scripts/check_repair_loop.py --binary target/release/court-jester",
+    "exit_code": 0,
+    "evidence_kind": "deterministic_repair_contract_not_agent_benchmark"
+  },
+  "path_requirement": "Preserve ~/.bun/bin and the selected Python interpreter on PATH; rustup cargo is prepended, not substituted for the rest of PATH.",
+  "limitations": [
+    "Two optional readiness integration tests remain ignored in the ordinary Rust suite; actual Hypothesis/Atheris doctor callbacks and target runs were separately exercised by the Mac mini smoke.",
+    "Local Ruff was unavailable; no local Python-lint success is claimed. Mac mini Ruff 0.17.1 startup was observed.",
+    "Tool output capture locations are session-local; durable CLI output is in runtime_smoke.json and real_vitest_smoke.json."
+  ],
+  "heldout_artifact_validation": {
+    "hashed_files": 54,
+    "all_hashes_and_sizes_match": true,
+    "frozen_runner_sha256": "69db16c35b2738e70780b033721d469e27c6d3585427aa42713e6bce876360c4",
+    "freeze_sha256": "312313ee003bff9edda6b2acc323aecf37f7faef03ce7ddcab56bc966d53f39d",
+    "final_cells": 18,
+    "final_provider_calls": 36,
+    "compatible_packages": {
+      "no_verifier": 2,
+      "public_test": 3,
+      "blind_retry": 2,
+      "cj": 2,
+      "hypothesis": 3,
+      "atheris": 2
+    },
+    "native_incremental_findings": 0,
+    "reference_hashes_unchanged": true
+  },
+  "python_syntax": {
+    "files": [
+      "bench/heldout_library_campaign.py",
+      "bench/heldout_library_branch_lane.py",
+      "bench/heldout_library_direct_contract.py",
+      "bench/heldout_library_replay.py",
+      "bench/heldout_library_summarize.py",
+      "scripts/smoke_contracts.py",
+      "src/tools/contracts/runner.py"
+    ],
+    "all_parsed": true
+  },
+  "research_links": {
+    "files": [
+      "docs/research/ten-bets-implementation-2026-10-19.md",
+      "docs/research/heldout-library-campaign-2026-10-19.md"
+    ],
+    "all_relative_targets_exist": true
+  }
+}

@@ -132,3 +132,41 @@ fn harness_event_parser_enforces_version_order_bounds_and_deduplication() {
     let bad_version = input.replace("\"protocol_version\":1", "\"protocol_version\":3");
     assert!(parse_harness_events(&bad_version).is_err());
 }
+
+#[test]
+fn pytest_runtime_adapter_and_provenance_round_trip() {
+    assert_eq!(
+        serde_json::to_value(HarnessRuntime::Pytest).unwrap(),
+        serde_json::json!("pytest")
+    );
+    assert_eq!(
+        serde_json::from_value::<HarnessRuntime>(serde_json::json!("pytest")).unwrap(),
+        HarnessRuntime::Pytest
+    );
+    assert_eq!(
+        serde_json::to_value(TestAdapter::Pytest).unwrap(),
+        serde_json::json!("pytest")
+    );
+    assert_eq!(
+        serde_json::from_value::<TestAdapter>(serde_json::json!("pytest")).unwrap(),
+        TestAdapter::Pytest
+    );
+
+    let tool = ToolProvenance::current();
+    assert_eq!(tool.name, "court-jester");
+    assert_eq!(tool.version, env!("CARGO_PKG_VERSION"));
+    assert!(!tool.is_empty());
+
+    let candidate = CandidateProvenance {
+        content_sha256: "b".repeat(64),
+        source_file: Some("src/app.py".into()),
+        source_bytes: Some(42),
+        git_commit: Some("0".repeat(40)),
+        git_dirty: Some(true),
+    };
+    let encoded = serde_json::to_value(&candidate).unwrap();
+    assert_eq!(
+        serde_json::from_value::<CandidateProvenance>(encoded).unwrap(),
+        candidate
+    );
+}

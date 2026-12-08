@@ -1,0 +1,253 @@
+{
+  "binary": "/Users/spencerlee/court-jester-mcp/target/release/court-jester",
+  "results": [
+    {
+      "actual_verdict": "inconclusive",
+      "duration_ms": 257,
+      "expected_verdict": "inconclusive",
+      "finding_count": 1,
+      "finding_matched": true,
+      "id": "python-predicate-seed-crash",
+      "kind": "observation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/python-predicate-seed-crash/20261020T040917Z-python_predicate_crash-YlsNi3.json",
+      "stage": {
+        "name": "execute",
+        "status": "inconclusive"
+      },
+      "technique": "predicate_aware_seed",
+      "verifier_exit_code": 3
+    },
+    {
+      "actual_verdict": "inconclusive",
+      "duration_ms": 758,
+      "expected_verdict": "inconclusive",
+      "finding_count": 1,
+      "finding_matched": true,
+      "id": "typescript-predicate-seed-crash",
+      "kind": "observation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/typescript-predicate-seed-crash/20261020T040918Z-typescript_predicate_crash-f797m1.json",
+      "stage": {
+        "name": "execute",
+        "status": "inconclusive"
+      },
+      "technique": "predicate_aware_seed",
+      "verifier_exit_code": 3
+    },
+    {
+      "actual_verdict": "inconclusive",
+      "duration_ms": 92,
+      "expected_verdict": "inconclusive",
+      "finding_count": 1,
+      "finding_matched": true,
+      "id": "python-stateful-second-step-crash",
+      "kind": "observation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/python-stateful-second-step-crash/20261020T040918Z-python_stateful_crash-6HItjV.json",
+      "stage": {
+        "name": "execute",
+        "status": "inconclusive"
+      },
+      "technique": "stateful_action_sequence",
+      "verifier_exit_code": 3
+    },
+    {
+      "actual_verdict": "inconclusive",
+      "duration_ms": 300,
+      "expected_verdict": "inconclusive",
+      "finding_count": 1,
+      "finding_matched": true,
+      "id": "typescript-stateful-second-step-crash",
+      "kind": "observation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/typescript-stateful-second-step-crash/20261020T040918Z-typescript_stateful_crash-ddE6DC.json",
+      "stage": {
+        "name": "execute",
+        "status": "inconclusive"
+      },
+      "technique": "stateful_action_sequence",
+      "verifier_exit_code": 3
+    },
+    {
+      "actual_verdict": "fail",
+      "duration_ms": 373,
+      "expected_verdict": "fail",
+      "finding_count": 16,
+      "finding_matched": true,
+      "id": "python-declared-involution-violation",
+      "kind": "mutation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/python-declared-involution-violation/20261020T040918Z-python_involution_bug-sULEhY.json",
+      "stage": {
+        "name": "execute",
+        "status": "failed"
+      },
+      "technique": "metamorphic_property",
+      "verifier_exit_code": 1
+    },
+    {
+      "actual_verdict": "inconclusive",
+      "duration_ms": 168,
+      "expected_verdict": "inconclusive",
+      "finding_count": 1,
+      "finding_matched": true,
+      "id": "python-differential-regression",
+      "kind": "observation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/python-differential-regression/20261020T040918Z-normalize-Eg3swP.json",
+      "stage": {
+        "name": "execute",
+        "status": "inconclusive"
+      },
+      "technique": "differential_oracle",
+      "verifier_exit_code": 3
+    },
+    {
+      "actual_verdict": "inconclusive",
+      "duration_ms": 582,
+      "expected_verdict": "inconclusive",
+      "finding_count": 1,
+      "finding_matched": true,
+      "id": "python-llm-plateau-escape",
+      "kind": "observation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/python-llm-plateau-escape/20261020T040919Z-python_llm_plateau_crash-YWCJGt.json",
+      "stage": {
+        "name": "llm_plateau_escape",
+        "status": "inconclusive"
+      },
+      "technique": "llm_plateau_escape",
+      "verifier_exit_code": 3
+    },
+    {
+      "actual_verdict": "pass",
+      "duration_ms": 83,
+      "expected_verdict": "pass",
+      "finding_count": 0,
+      "finding_matched": true,
+      "id": "python-clean-specificity-control",
+      "kind": "control",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/python-clean-specificity-control/20261020T040919Z-python_clean_control-AOxlPZ.json",
+      "stage": {
+        "name": "execute",
+        "status": "passed"
+      },
+      "technique": "specificity_control",
+      "verifier_exit_code": 0
+    },
+    {
+      "actual_verdict": "pass",
+      "duration_ms": 295,
+      "expected_verdict": "pass",
+      "finding_count": 0,
+      "finding_matched": true,
+      "id": "typescript-clean-specificity-control",
+      "kind": "control",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/typescript-clean-specificity-control/20261020T040919Z-typescript_clean_control-DvN3wR.json",
+      "stage": {
+        "name": "execute",
+        "status": "passed"
+      },
+      "technique": "specificity_control",
+      "verifier_exit_code": 0
+    },
+    {
+      "actual_verdict": "fail",
+      "duration_ms": 192,
+      "expected_verdict": "fail",
+      "finding_count": 1,
+      "finding_matched": true,
+      "id": "python-admitted-runtime-bug",
+      "kind": "mutation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/python-admitted-runtime-bug/20261020T040920Z-python-admitted-runtime-bug-TaFVo2.json",
+      "stage": {
+        "name": "execute",
+        "status": "failed"
+      },
+      "technique": "closed_domain_runtime_contract",
+      "verifier_exit_code": 1
+    },
+    {
+      "actual_verdict": "pass",
+      "duration_ms": 81,
+      "expected_verdict": "pass",
+      "finding_count": 0,
+      "finding_matched": true,
+      "id": "python-admitted-runtime-control",
+      "kind": "control",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/python-admitted-runtime-control/20261020T040920Z-python-admitted-runtime-control-mFLlGj.json",
+      "stage": {
+        "name": "execute",
+        "status": "passed"
+      },
+      "technique": "closed_domain_runtime_contract",
+      "verifier_exit_code": 0
+    },
+    {
+      "actual_verdict": "fail",
+      "duration_ms": 293,
+      "expected_verdict": "fail",
+      "finding_count": 2,
+      "finding_matched": true,
+      "id": "typescript-admitted-runtime-bug",
+      "kind": "mutation",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/typescript-admitted-runtime-bug/20261020T040920Z-typescript-admitted-runtime-bug-sI6JcU.json",
+      "stage": {
+        "name": "execute",
+        "status": "failed"
+      },
+      "technique": "closed_domain_runtime_contract",
+      "verifier_exit_code": 1
+    },
+    {
+      "actual_verdict": "pass",
+      "duration_ms": 294,
+      "expected_verdict": "pass",
+      "finding_count": 0,
+      "finding_matched": true,
+      "id": "typescript-admitted-runtime-control",
+      "kind": "control",
+      "matched": true,
+      "mismatches": [],
+      "report_path": "/private/tmp/cj-evaluation-effectiveness-20261019/typescript-admitted-runtime-control/20261020T040920Z-typescript-admitted-runtime-control-BBWPWC.json",
+      "stage": {
+        "name": "execute",
+        "status": "passed"
+      },
+      "technique": "closed_domain_runtime_contract",
+      "verifier_exit_code": 0
+    }
+  ],
+  "schema_version": 1,
+  "suite": "fuzz-effectiveness-v4",
+  "summary": {
+    "cases": 13,
+    "controls": 4,
+    "controls_clean": 4,
+    "matched": 13,
+    "mutation_recall": 1.0,
+    "mutations": 3,
+    "mutations_detected": 3,
+    "observations": 6,
+    "observations_matched": 6,
+    "specificity": 1.0
+  }
+}

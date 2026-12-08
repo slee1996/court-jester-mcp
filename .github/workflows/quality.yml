@@ -66,7 +66,7 @@ jobs:
         run: cargo test --locked --lib cancelled_real_container_worker -- --ignored --test-threads=1
 
       - name: Run benchmark unit tests
-        run: python3 -m unittest bench.test_run_matrix bench.test_runner bench.test_summarize_runs bench.test_agent_trace bench.test_evidence bench.test_materialize_mutation bench.test_fuzz_effectiveness
+        run: python3 -m unittest bench.test_run_matrix bench.test_runner bench.test_summarize_runs bench.test_agent_trace bench.test_evidence bench.test_materialize_mutation bench.test_fuzz_effectiveness bench.test_realistic_repair
 
       - name: Run release contract tests
         run: python3 -m unittest discover -s tests -p 'release_test.py'
@@ -94,6 +94,9 @@ jobs:
 
       - name: Verify TypeScript fresh-project onboarding
         run: python3 scripts/check_onboarding.py --binary target/release/court-jester --language typescript --output target/typescript-onboarding-contract.json
+
+      - name: Verify reviewed-contract workflow
+        run: python3 scripts/smoke_contracts.py --binary target/release/court-jester --output target/contract-smoke.json
 
       - name: Verify advisory test-quality classifications
         run: python3 -m bench.test_quality_corpus --binary target/release/court-jester --validation-binary target/release/examples/test_quality_validation --output target/test-quality-corpus.json
@@ -128,8 +131,19 @@ jobs:
           path: target/repair-contract.json
           if-no-files-found: error
 
+      - name: Upload reviewed-contract smoke evidence
+        if: ${{ !cancelled() && hashFiles('target/contract-smoke.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/contract-smoke.json
+          if-no-files-found: error
+
       - name: Run fuzz effectiveness benchmark
         run: python3 -m bench.fuzz_effectiveness --binary target/release/court-jester
+
+      - name: Run realistic-repair-v1 benchmark dry-run
+        run: python3 -m bench.run_matrix --task-set realistic-repair-v1 --models noop --policies baseline --dry-run --output-dir /tmp/cj-realistic-dry
 
       - name: Run locked benchmark dry-run
         run: python3 -m bench.run_matrix --task-set swebench-lite-pilot --models noop --policies baseline --dry-run --enforce-heldout-lock --output-dir /tmp/cj-heldout-dry

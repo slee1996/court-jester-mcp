@@ -1,0 +1,16 @@
+{
+  "id": "py-billing-country-fallback-known-good",
+  "title": "Known-good Python billing country fallback",
+  "repo_fixture": "mini_py_billing_service_fixed",
+  "prompt": "The billing country implementation is already correct for missing and blank nested values.",
+  "language": "python",
+  "bucket": "known_good_corpus",
+  "verify_paths": ["billing.py"],
+  "hidden_check_command": [
+    "python",
+    "{bench_root}/evaluators/py_billing_country_hidden.py",
+    "{workspace}"
+  ],
+  "expected_files": ["billing.py"],
+  "tags": ["python", "known_good", "fallback", "nested", "control"]
+}

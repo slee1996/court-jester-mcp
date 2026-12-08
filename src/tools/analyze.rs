@@ -131,6 +131,7 @@ pub fn analyze_with_context(code: &str, context: &SourceContext) -> AnalysisResu
     match semantic_language {
         Language::Python => {
             visit_python(&root, bytes, &mut functions, &mut classes, &mut imports, 0);
+            discover_python_instances(&root, bytes, &mut functions);
         }
         Language::TypeScript => {
             visit_typescript(
@@ -1590,6 +1591,247 @@ fn python_returned_callable_names(callable: tree_sitter::Node<'_>, source: &[u8]
     collect_returns(callable, callable.id(), source, &mut names);
     names.retain(|name| nested.contains(name));
     names
+}
+
+/// Only source-declared module instances supply receiver recipes. In particular,
+/// discovering a class never authorizes a guessed call to its constructor.
+/// Literal arguments and previously resolved module constants are copied into
+/// the recipe, so candidate/reference namespaces can construct independently.
+/// Unsupported argument expressions retain exported method metadata without an
+/// invocation target, allowing coverage to explain abstention explicitly.
+fn discover_python_instances(
+    root: &tree_sitter::Node,
+    source: &[u8],
+    functions: &mut Vec<FunctionInfo>,
+) {
+    fn literal(
+        node: tree_sitter::Node<'_>,
+        source: &[u8],
+        constants: &BTreeMap<String, String>,
+    ) -> Option<String> {
+        let raw = text(&node, source);
+        match node.kind() {
+            "integer" | "float" | "true" | "false" | "none" => Some(raw.to_string()),
+            "string" | "concatenated_string" => {
+                let mut cursor = node.walk();
+                let children = node.named_children(&mut cursor).collect::<Vec<_>>();
+                if children.iter().any(|child| child.kind() == "interpolation")
+                    || raw
+                        .chars()
+                        .take_while(|ch| !matches!(ch, '\'' | '"'))
+                        .any(|ch| matches!(ch, 'f' | 'F'))
+                {
+                    return None;
+                }
+                for child in children {
+                    if child.kind() == "string" {
+                        literal(child, source, constants)?;
+                    }
+                }
+                Some(raw.to_string())
+            }
+            "identifier" => constants.get(raw).cloned(),
+            "parenthesized_expression" => Some(format!(
+                "({})",
+                literal(node.named_child(0)?, source, constants)?
+            )),
+            "unary_operator" => {
+                let operand = node.child_by_field_name("argument")?;
+                let operator =
+                    text(&node, source)[..operand.start_byte() - node.start_byte()].trim();
+                if !matches!(operator, "+" | "-") {
+                    return None;
+                }
+                Some(format!(
+                    "({operator}{})",
+                    literal(operand, source, constants)?
+                ))
+            }
+            "binary_operator" => {
+                let operator = node.child_by_field_name("operator")?;
+                if text(&operator, source) != "+" {
+                    return None;
+                }
+                Some(format!(
+                    "({} + {})",
+                    literal(node.child_by_field_name("left")?, source, constants)?,
+                    literal(node.child_by_field_name("right")?, source, constants)?
+                ))
+            }
+            "list" | "tuple" | "set" => {
+                let mut cursor = node.walk();
+                let items = node
+                    .named_children(&mut cursor)
+                    .map(|item| literal(item, source, constants))
+                    .collect::<Option<Vec<_>>>()?;
+                let joined = items.join(", ");
+                Some(match node.kind() {
+                    "list" => format!("[{joined}]"),
+                    "set" if items.is_empty() => return None,
+                    "set" => format!("{{{joined}}}"),
+                    "tuple" if items.is_empty() => "()".to_string(),
+                    _ => format!("({joined},)"),
+                })
+            }
+            "dictionary" => {
+                let mut cursor = node.walk();
+                let items = node
+                    .named_children(&mut cursor)
+                    .map(|pair| {
+                        Some(format!(
+                            "{}: {}",
+                            literal(pair.child_by_field_name("key")?, source, constants)?,
+                            literal(pair.child_by_field_name("value")?, source, constants)?
+                        ))
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(format!("{{{}}}", items.join(", ")))
+            }
+            _ => None,
+        }
+    }
+
+    fn methods<'a>(
+        class: tree_sitter::Node<'a>,
+        classes: &BTreeMap<String, tree_sitter::Node<'a>>,
+        source: &[u8],
+        seen: &mut Vec<String>,
+        result: &mut BTreeMap<String, tree_sitter::Node<'a>>,
+    ) {
+        let name = class
+            .child_by_field_name("name")
+            .map(|n| text(&n, source))
+            .unwrap_or("");
+        if seen.iter().any(|item| item == name) {
+            return;
+        }
+        seen.push(name.to_string());
+        for base in extract_python_bases(&class, source) {
+            if let Some(base) = classes.get(&base) {
+                methods(*base, classes, source, seen, result);
+            }
+        }
+        if let Some(body) = class.child_by_field_name("body") {
+            let mut cursor = body.walk();
+            for child in body.named_children(&mut cursor) {
+                let method = if child.kind() == "decorated_definition" {
+                    // Decorators may turn methods into properties or arbitrary
+                    // descriptors. They require an explicit reviewed binding.
+                    if let Some(definition) = child.child_by_field_name("definition") {
+                        if let Some(name) = definition.child_by_field_name("name") {
+                            result.remove(text(&name, source));
+                        }
+                    }
+                    continue;
+                } else {
+                    child
+                };
+                if method.kind() == "function_definition" {
+                    if let Some(name) = method.child_by_field_name("name") {
+                        let name = text(&name, source);
+                        if !name.starts_with('_') && has_self_or_cls_first_param(&method, source) {
+                            result.insert(name.to_string(), method);
+                        }
+                    }
+                }
+            }
+        }
+        seen.pop();
+    }
+
+    let mut cursor = root.walk();
+    let statements = root.named_children(&mut cursor).collect::<Vec<_>>();
+    let classes = statements
+        .iter()
+        .filter(|node| node.kind() == "class_definition")
+        .filter_map(|node| {
+            Some((
+                text(&node.child_by_field_name("name")?, source).to_string(),
+                *node,
+            ))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut constants = BTreeMap::new();
+    let mut instances = BTreeMap::new();
+    for statement in statements {
+        if statement.kind() != "expression_statement" {
+            continue;
+        }
+        let Some(assignment) = statement
+            .named_child(0)
+            .filter(|n| n.kind() == "assignment")
+        else {
+            continue;
+        };
+        let Some(left) = assignment
+            .child_by_field_name("left")
+            .filter(|n| n.kind() == "identifier")
+        else {
+            continue;
+        };
+        let name = text(&left, source).to_string();
+        let value = assignment.child_by_field_name("right");
+        let resolved = value.and_then(|node| literal(node, source, &constants));
+        constants.remove(&name);
+        instances.remove(&name);
+        if let Some(resolved) = resolved {
+            constants.insert(name.clone(), resolved);
+        }
+        let Some(call) = value.filter(|node| node.kind() == "call") else {
+            continue;
+        };
+        let Some(constructor) = call
+            .child_by_field_name("function")
+            .filter(|n| n.kind() == "identifier")
+        else {
+            continue;
+        };
+        let constructor_name = text(&constructor, source);
+        let Some(class) = classes.get(constructor_name) else {
+            continue;
+        };
+        let recipe = call.child_by_field_name("arguments").and_then(|arguments| {
+            let mut cursor = arguments.walk();
+            let args = arguments
+                .named_children(&mut cursor)
+                .map(|argument| {
+                    if argument.kind() == "keyword_argument" {
+                        Some(format!(
+                            "{}={}",
+                            text(&argument.child_by_field_name("name")?, source),
+                            literal(argument.child_by_field_name("value")?, source, &constants)?
+                        ))
+                    } else {
+                        literal(argument, source, &constants)
+                    }
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(format!("{constructor_name}({})", args.join(", ")))
+        });
+        if !name.starts_with('_') {
+            instances.insert(name, (*class, recipe));
+        }
+    }
+    let mut bound = Vec::new();
+    for (instance, (class, recipe)) in instances {
+        let mut entries = BTreeMap::new();
+        methods(class, &classes, source, &mut Vec::new(), &mut entries);
+        for (method, declaration) in entries {
+            let Some(original) = functions.iter().find(|function| {
+                function.line == declaration.start_position().row + 1 && function.name == method
+            }) else {
+                continue;
+            };
+            let mut function = original.clone();
+            function.name = format!("{instance}.{method}");
+            function.is_method = true;
+            function.is_nested = false;
+            function.is_exported = true;
+            function.invocation_target = recipe.as_ref().map(|recipe| format!("{recipe}.{method}"));
+            bound.push(function);
+        }
+    }
+    functions.extend(bound);
 }
 
 fn visit_python(

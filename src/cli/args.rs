@@ -14,6 +14,12 @@ use std::path::Path;
 pub(super) struct CliArgs {
     pub(super) base_file: Option<String>,
     pub(super) base_project_dir: Option<String>,
+    pub(super) contract_file: Option<String>,
+    pub(super) contract_engine: Option<String>,
+    pub(super) contract_seed: Option<u64>,
+    pub(super) contract_max_calls: Option<u64>,
+    pub(super) contract_replay: Option<serde_json::Value>,
+    pub(super) required_capabilities: Vec<String>,
     pub(super) file: Option<String>,
     pub(super) language: Option<String>,
     pub(super) base: Option<String>,
@@ -70,6 +76,17 @@ pub(super) struct CliArgs {
 impl CliArgs {
     pub(super) fn verification_memory_mb(&self) -> u64 {
         self.memory_mb.unwrap_or(512)
+    }
+    pub(super) fn contract_options(&self) -> tools::contracts::ContractOptions {
+        tools::contracts::ContractOptions {
+            engine: self
+                .contract_engine
+                .clone()
+                .unwrap_or_else(|| "deterministic".into()),
+            seed: self.contract_seed.unwrap_or(1),
+            max_calls: self.contract_max_calls.unwrap_or(1000),
+            replay: self.contract_replay.clone(),
+        }
     }
 }
 
@@ -132,6 +149,29 @@ pub(super) fn parse_flags_indexed(rest: &[String]) -> Result<(CliArgs, Vec<usize
             "--typescript-docker-image" => out.typescript_docker_image = Some(take_value(&mut i)?),
             "--base-file" => out.base_file = Some(take_value(&mut i)?),
             "--base-project-dir" => out.base_project_dir = Some(take_value(&mut i)?),
+            "--contract-file" => out.contract_file = Some(take_value(&mut i)?),
+            "--engine" => out.contract_engine = Some(take_value(&mut i)?),
+            "--seed" => {
+                out.contract_seed = Some(
+                    take_value(&mut i)?
+                        .parse()
+                        .map_err(|_| "--seed must be an unsigned integer")?,
+                )
+            }
+            "--max-calls" => {
+                out.contract_max_calls = Some(
+                    take_value(&mut i)?
+                        .parse()
+                        .map_err(|_| "--max-calls must be an unsigned integer")?,
+                )
+            }
+            "--replay-json" => {
+                out.contract_replay = Some(
+                    serde_json::from_str(&take_value(&mut i)?)
+                        .map_err(|e| format!("invalid --replay-json: {e}"))?,
+                )
+            }
+            "--require-capability" => out.required_capabilities.push(take_value(&mut i)?),
             "--file" => out.file = Some(take_value(&mut i)?),
             "--language" => out.language = Some(take_value(&mut i)?),
             "--base" => out.base = Some(take_value(&mut i)?),
@@ -463,7 +503,33 @@ pub(super) fn parse_replay_flags(rest: &[String]) -> Result<CliArgs, String> {
 }
 
 pub(super) fn validate_runtime_flags(cmd: &str, args: &CliArgs) -> Result<(), String> {
-    let runtime_cmd = matches!(cmd, "verify" | "execute" | "ci" | "doctor" | "replay");
+    if !args.required_capabilities.is_empty() && cmd != "doctor" {
+        return Err("--require-capability is supported only for doctor".into());
+    }
+    if (args.contract_file.is_some()
+        || args.contract_engine.is_some()
+        || args.contract_seed.is_some()
+        || args.contract_max_calls.is_some()
+        || args.contract_replay.is_some())
+        && !matches!(cmd, "contract" | "verify")
+    {
+        return Err("contract flags are supported only for contract and verify".into());
+    }
+    if cmd == "verify"
+        && args.contract_file.is_none()
+        && (args.contract_engine.is_some()
+            || args.contract_seed.is_some()
+            || args.contract_max_calls.is_some()
+            || args.contract_replay.is_some())
+    {
+        return Err(
+            "--engine/--seed/--max-calls/--replay-json require --contract-file for verify".into(),
+        );
+    }
+    let runtime_cmd = matches!(
+        cmd,
+        "verify" | "execute" | "ci" | "doctor" | "replay" | "contract"
+    );
     if !runtime_cmd
         && (args.runtime_profile != RuntimeProfile::LocalTrusted
             || args.python_docker_image.is_some()
@@ -482,7 +548,10 @@ pub(super) fn validate_runtime_flags(cmd: &str, args: &CliArgs) -> Result<(), St
         if !timeout.is_finite() || timeout <= 0.0 {
             return Err("--timeout-seconds must be finite and greater than zero".into());
         }
-        if !matches!(cmd, "verify" | "execute" | "ci" | "replay" | "doctor") {
+        if !matches!(
+            cmd,
+            "verify" | "execute" | "ci" | "replay" | "doctor" | "contract"
+        ) {
             return Err(format!("--timeout-seconds is not supported for `{cmd}`"));
         }
     }
@@ -665,7 +734,9 @@ pub(super) fn validate_base_pair(
             .as_deref()
         {
             Some("py") => Some(Language::Python),
-            Some("ts") | Some("tsx") | Some("jsx") => Some(Language::TypeScript),
+            Some("ts" | "tsx" | "jsx" | "mts" | "cts" | "js" | "mjs" | "cjs") => {
+                Some(Language::TypeScript)
+            }
             _ => None,
         }
     };

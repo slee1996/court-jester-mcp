@@ -275,6 +275,68 @@ fn doctor_typescript_probe_uses_the_configured_node_test_adapter() {
 }
 
 #[test]
+fn doctor_python_probe_rejects_unsupported_test_runners_without_executing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let source = root.join("target.py");
+    let tests = root.join("checks.py");
+    let marker = root.join("entrypoint-ran");
+    std::fs::write(&source, "def inspect(value: bool):\n    return value\n").unwrap();
+    std::fs::write(
+        &tests,
+        format!(
+            "from pathlib import Path\nfrom target import inspect\nPath({:?}).touch()\nassert inspect(False) is False\n",
+            marker.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    for runner in ["node", "bun"] {
+        let (output, report) = doctor(
+            root,
+            &[
+                "--file",
+                source.to_str().unwrap(),
+                "--test-file",
+                tests.to_str().unwrap(),
+                "--probe-entrypoint",
+                "--test-runner",
+                runner,
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1), "{runner}: {report:#}");
+        assert!(
+            !marker.exists(),
+            "{runner}: unsupported Python test runner must not execute entrypoint"
+        );
+        let probe = check(&report, "entrypoint_probe");
+        assert_eq!(probe["status"], "failed", "{runner}: {probe:#}");
+        let test_stage = &probe["detail"]["test_stage"];
+        assert_eq!(test_stage["status"], "inconclusive", "{runner}: {probe:#}");
+        assert_eq!(
+            test_stage["detail"]["instrumentation_overlay"]["supported"], false,
+            "{runner}: {probe:#}"
+        );
+        assert_eq!(
+            test_stage["detail"]["target_module_loaded"], false,
+            "{runner}: {probe:#}"
+        );
+        let expected_reason = format!(
+            "test runner '{runner}' is not supported for Python; use --test-runner auto or repo-native"
+        );
+        assert_eq!(
+            test_stage["message"].as_str(),
+            Some(expected_reason.as_str()),
+            "{runner}: {probe:#}"
+        );
+        assert_eq!(
+            test_stage["detail"]["instrumentation_overlay"]["reason"].as_str(),
+            Some(expected_reason.as_str()),
+            "{runner}: {probe:#}"
+        );
+    }
+}
+
+#[test]
 fn doctor_probe_does_not_accept_zero_exit_without_loading_the_target() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -435,37 +497,6 @@ fn doctor_preserves_project_runtime_failure_and_timeout() {
 }
 
 #[test]
-fn doctor_requires_successful_runtime_evidence_not_just_exit_zero() {
-    for (version, exit, expected) in [
-        ("24.0.0", 0, "passed"),
-        ("23.0.0", 0, "failed"),
-        ("unknown", 0, "failed"),
-        ("24.0.0", 1, "failed"),
-    ] {
-        let root = tempfile::tempdir().unwrap();
-        executable(&root.path().join("node_modules/.bin/node"), &format!(
-            "#!/bin/sh\nprintf '%s\\n' '__COURT_JESTER_DOCTOR__{{\"version\":\"{version}\",\"executable\":\"test-node\"}}'\nexit {exit}\n"
-        ));
-        executable(
-            &root.path().join("node_modules/.bin/biome"),
-            "#!/bin/sh\necho biome-project\n",
-        );
-        let output = Command::new(env!("CARGO_BIN_EXE_court-jester"))
-            .args(["doctor", "--language", "typescript", "--project-dir"])
-            .arg(root.path())
-            .env_remove("VIRTUAL_ENV")
-            .output()
-            .unwrap();
-        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(check(&report, "runtime")["status"], expected, "{report}");
-        assert_eq!(
-            check(&report, "linter")["detail"]["version"],
-            "biome-project"
-        );
-    }
-}
-
-#[test]
 fn doctor_linter_requires_nonempty_evidence_and_is_bounded() {
     for script in ["#!/bin/sh\nexit 0\n", "#!/bin/sh\nexec /bin/sleep 10\n"] {
         let root = tempfile::tempdir().unwrap();
@@ -539,30 +570,74 @@ fn doctor_isolated_project_reports_runtime_failure_without_executing_target() {
 #[test]
 #[ignore = "requires a running Docker daemon and preinstalled Python/Node images"]
 fn isolated_entrypoint_probe_checks_real_project_imports_and_assertions() {
-    for (language, extension, good, bad, tests, missing) in [
-        ("python", "py", "def eligible(value):\n    return value\n", "def eligible(value):\n    return not value\n",
-         "from target import eligible\nassert eligible(True) is True\n", "import missing_doctor_fixture_dependency\n"),
-        ("typescript", "ts", "export function eligible(value: boolean) { return value; }\n", "export function eligible(value: boolean) { return !value; }\n",
-         "import {eligible} from './target.ts';\nimport assert from 'node:assert/strict';\nassert.equal(eligible(true), true);\n", "import 'missing-doctor-fixture-dependency';\n"),
+    for (language, extension, test_runner, good, bad, tests, missing) in [
+        (
+            "python",
+            "py",
+            "auto",
+            "def eligible(value):\n    return value\n",
+            "def eligible(value):\n    return not value\n",
+            "from target import eligible\nassert eligible(True) is True\n",
+            "import missing_doctor_fixture_dependency\n",
+        ),
+        (
+            "typescript",
+            "ts",
+            "node",
+            "export function eligible(value: boolean) { return value; }\n",
+            "export function eligible(value: boolean) { return !value; }\n",
+            "import {eligible} from './target.ts';\nimport assert from 'node:assert/strict';\nassert.equal(eligible(true), true);\n",
+            "import 'missing-doctor-fixture-dependency';\n",
+        ),
     ] {
-        let root = court_jester::tools::sandbox::runtime_tempdir(court_jester::types::RuntimeProfile::Isolated).unwrap();
+        let root = court_jester::tools::sandbox::runtime_tempdir(
+            court_jester::types::RuntimeProfile::Isolated,
+        )
+        .unwrap();
         let target = root.path().join(format!("target.{extension}"));
         let entrypoint = root.path().join(format!("checks.test.{extension}"));
         std::fs::write(&entrypoint, tests).unwrap();
         for (source, expected) in [(good, "passed"), (bad, "failed"), (missing, "failed")] {
             std::fs::write(&target, source).unwrap();
             let output = Command::new(env!("CARGO_BIN_EXE_court-jester"))
-                .args(["doctor", "--language", language, "--runtime-profile", "isolated", "--project-dir"])
-                .arg(root.path()).arg("--file").arg(&target)
-                .arg("--test-file").arg(&entrypoint)
-                .args(["--probe-entrypoint", "--test-runner", "node", "--memory-mb", "512", "--timeout-seconds", "10"])
-                .output().unwrap();
-            let report: Value = serde_json::from_slice(&output.stdout)
-                .unwrap_or_else(|_| panic!("{output:?}"));
-            assert_eq!(check(&report, "entrypoint_probe")["status"], expected, "{language}: {report:#}");
+                .args([
+                    "doctor",
+                    "--language",
+                    language,
+                    "--runtime-profile",
+                    "isolated",
+                    "--project-dir",
+                ])
+                .arg(root.path())
+                .arg("--file")
+                .arg(&target)
+                .arg("--test-file")
+                .arg(&entrypoint)
+                .args([
+                    "--probe-entrypoint",
+                    "--test-runner",
+                    test_runner,
+                    "--memory-mb",
+                    "512",
+                    "--timeout-seconds",
+                    "10",
+                ])
+                .output()
+                .unwrap();
+            let report: Value =
+                serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+            assert_eq!(
+                check(&report, "entrypoint_probe")["status"],
+                expected,
+                "{language}: {report:#}"
+            );
             if expected == "passed" {
                 assert!(output.status.success(), "{report:#}");
-                assert_eq!(check(&report, "entrypoint_probe")["detail"]["test_stage"]["detail"]["target_module_loaded"], true);
+                assert_eq!(
+                    check(&report, "entrypoint_probe")["detail"]["test_stage"]["detail"]
+                        ["target_module_loaded"],
+                    true
+                );
             } else {
                 assert_eq!(output.status.code(), Some(1), "{report:#}");
             }

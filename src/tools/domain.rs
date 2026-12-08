@@ -255,33 +255,36 @@ fn domain_inner(
     if matches!(language, Language::TypeScript) && text.starts_with("keyof ") {
         return DomainNode::Any;
     }
-    if text.starts_with("Literal[") {
-        let inner = text
-            .strip_prefix("Literal[")
-            .and_then(|value| value.strip_suffix(']'))
-            .unwrap_or("");
+    if let Some(inner) = text
+        .strip_prefix("Literal[")
+        .or_else(|| text.strip_prefix("typing.Literal["))
+        .or_else(|| text.strip_prefix("typing_extensions.Literal["))
+        .and_then(|value| value.strip_suffix(']'))
+    {
         return literal_domain(&split_top_level(inner, ','), language);
     }
     let union_parts = split_top_level(text, '|');
     if union_parts.len() > 1 {
         return nullable_or_union(union_parts, aliases, classes, language, stack, depth);
     }
-    if text.starts_with("Optional[") {
-        let inner = text
-            .strip_prefix("Optional[")
-            .and_then(|rest| rest.strip_suffix(']'))
-            .unwrap_or("");
+    if let Some(inner) = text
+        .strip_prefix("Optional[")
+        .or_else(|| text.strip_prefix("typing.Optional["))
+        .or_else(|| text.strip_prefix("typing_extensions.Optional["))
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
         let domain = domain_inner(inner, aliases, classes, language, stack, depth);
         return match domain {
             DomainNode::Nullable(_) => domain,
             _ => DomainNode::Nullable(Box::new(domain)),
         };
     }
-    if text.starts_with("Union[") {
-        let inner = text
-            .strip_prefix("Union[")
-            .and_then(|rest| rest.strip_suffix(']'))
-            .unwrap_or("");
+    if let Some(inner) = text
+        .strip_prefix("Union[")
+        .or_else(|| text.strip_prefix("typing.Union["))
+        .or_else(|| text.strip_prefix("typing_extensions.Union["))
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
         return nullable_or_union(
             split_top_level(inner, ','),
             aliases,

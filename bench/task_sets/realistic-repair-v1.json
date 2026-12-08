@@ -1,0 +1,16 @@
+{
+  "id": "realistic-repair-v1",
+  "title": "Heuristic-free realistic Python & TypeScript utility/library benchmark set",
+  "goal": "Measure non-trivial (65-110 LOC) Python and TypeScript utility verification across runtime/boundary defects, closed-domain/contract/differential regressions, known-good precision controls, and authoritative test + mutation sensitivity without relying on name-triggered heuristics.",
+  "suite_kind": "heuristic_free_library_repair",
+  "task_ids": [
+    "py-realistic-interval-ledger-bug",
+    "ts-realistic-token-bucket-bug",
+    "py-realistic-varint-codec-regression",
+    "ts-realistic-cron-schedule-regression",
+    "py-realistic-lru-cache-known-good",
+    "ts-realistic-cidr-matcher-known-good",
+    "py-realistic-retry-backoff-authoritative",
+    "ts-realistic-window-quota-authoritative"
+  ]
+}

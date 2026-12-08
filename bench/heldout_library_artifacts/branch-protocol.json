@@ -1,0 +1,23 @@
+{
+  "manifest_sha256": "312313ee003bff9edda6b2acc323aecf37f7faef03ce7ddcab56bc966d53f39d",
+  "registered_at_unix": 1792474277.54119,
+  "registered_before_definitive_assisted_restart": true,
+  "supplemental_script_sha256": "a3251c010b7d9e11ad2585de31b99d53b6c927dd5b6caa69f0e1ab3be9fc4776",
+  "tasks": [
+    "inflection-acronym",
+    "roman-subtractive"
+  ],
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "engines": [
+    "cj",
+    "hypothesis",
+    "atheris"
+  ],
+  "max_calls_per_cell": 256,
+  "wall_cap_seconds_per_cell": 12,
+  "reason": "Original string lane exercises native regex, whose internals are not Python-bytecode branches. Supplemental frozen Roman whole-library converter exercises nested digit dispatch loops, with unchanged source fault/domain/oracle. No new fault or scoring witness added."
+}

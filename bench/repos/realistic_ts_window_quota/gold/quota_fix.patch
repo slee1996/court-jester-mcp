@@ -1,0 +1,35 @@
+--- a/quota.ts
++++ b/quota.ts
+@@ -20,7 +20,7 @@
+     if (!Number.isFinite(ts)) {
+       continue;
+     }
+-    if (ts >= cutoff && ts <= nowMs) {
++    if (ts > cutoff && ts <= nowMs) {
+       active.push(ts);
+     }
+   }
+@@ -41,15 +41,18 @@
+ }
+ 
+ export function classifyPressure(used: number, limit: number): PressureBand {
++  if (!Number.isFinite(limit) || limit <= 0) {
++    return "saturated";
++  }
+   const safeUsed = Number.isFinite(used) ? Math.max(0, used) : 0;
++  if (safeUsed === 0) {
++    return "idle";
++  }
+   const ratio = safeUsed / limit;
+   if (ratio >= 1.0) {
+     return "saturated";
+   }
+-  if (ratio > 0.75) {
++  if (ratio >= 0.75) {
+     return "elevated";
+-  }
+-  if (safeUsed === 0) {
+-    return "idle";
+   }
+   return "normal";
+ }

@@ -226,7 +226,8 @@ def main() -> int:
         "--verify-sample",
         action="store_true",
         help=(
-            "Run a full verify call against the bundled mini_py_service fixture. "
+            "Run a full verify call against the bundled closed-domain sample fixture "
+            "(bench/repos/mini_py_literal_domain_service/status.py). "
             "Overrides --verify-file/--language/--project-dir/--test-file."
         ),
     )

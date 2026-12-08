@@ -52,6 +52,16 @@ def report_findings(report: dict[str, Any]) -> list[dict[str, Any]]:
     return findings
 
 
+def report_contract_failure(report: dict[str, Any]) -> dict[str, Any] | None:
+    for stage in report.get("stages", []):
+        if stage.get("name") != "contract":
+            continue
+        detail = stage.get("detail")
+        if isinstance(detail, dict) and isinstance(detail.get("failure"), dict):
+            return detail["failure"]
+    return None
+
+
 def evaluate_case(case: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     mismatches: list[str] = []
     expected_verdict = case.get("expected_verdict")
@@ -86,8 +96,9 @@ def evaluate_case(case: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
             )
 
     findings = report_findings(report)
+    contract_failure = report_contract_failure(report)
     expected_finding = case.get("expected_finding")
-    finding_matched = expected_finding is None
+    finding_matched = True
     if isinstance(expected_finding, dict):
         finding_matched = any(
             finding.get("location", {}).get("function") == expected_finding.get("function")
@@ -105,8 +116,30 @@ def evaluate_case(case: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
                 f"{expected_finding.get('function')!r}/{expected_finding.get('category')!r}"
             )
 
-    if case.get("kind") == "control" and findings:
-        mismatches.append(f"control emitted {len(findings)} finding(s)")
+    expected_contract_failure = case.get("expected_contract_failure")
+    if isinstance(expected_contract_failure, dict):
+        contract_matched = isinstance(contract_failure, dict) and all(
+            contract_failure.get(key) == value
+            for key, value in expected_contract_failure.items()
+        )
+        if not contract_matched:
+            mismatches.append(
+                "missing contract failure "
+                f"{expected_contract_failure.get('path')!r}/{expected_contract_failure.get('oracle')!r}"
+            )
+        finding_matched = finding_matched and contract_matched
+
+    if case.get("kind") == "control":
+        if findings:
+            mismatches.append(f"control emitted {len(findings)} finding(s)")
+        if contract_failure is not None:
+            mismatches.append("control emitted a contract failure")
+
+    if case.get("forbid_findings"):
+        if findings:
+            mismatches.append(f"case forbade findings but emitted {len(findings)}")
+        if contract_failure is not None:
+            mismatches.append("case forbade findings but emitted a contract failure")
 
     return {
         "id": case["id"],
@@ -117,7 +150,7 @@ def evaluate_case(case: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
         "actual_verdict": actual_verdict,
         "expected_verdict": expected_verdict,
         "finding_matched": finding_matched,
-        "finding_count": len(findings),
+        "finding_count": len(findings) + (1 if contract_failure is not None else 0),
         "stage": {
             "name": actual_stage.get("name"),
             "status": actual_stage.get("status"),
@@ -157,14 +190,37 @@ def resolve_fixture(path_text: str) -> Path:
         raise ValueError(f"fixture does not exist: {path_text}")
     return path
 
+
+def resolve_fixture_dir(path_text: str) -> Path:
+    path = (BENCH_ROOT / path_text).resolve()
+    try:
+        path.relative_to(BENCH_ROOT)
+    except ValueError as error:
+        raise ValueError(f"fixture directory escapes benchmark root: {path_text}") from error
+    if not path.is_dir():
+        raise ValueError(f"fixture directory does not exist: {path_text}")
+    return path
+
+
 def run_verify(
     binary: Path,
     case: dict[str, Any],
     output_dir: Path,
     extra_args: list[str] | None = None,
     report_level: str = "minimal",
+    environment: dict[str, str] | None = None,
+    source_path: Path | None = None,
+    project_dir: Path | None = None,
 ) -> tuple[dict[str, Any], int]:
-    source = resolve_fixture(case["source"])
+    source = source_path.resolve() if source_path is not None else resolve_fixture(case["source"])
+    if not source.is_file():
+        raise ValueError(f"fixture does not exist: {source}")
+    if project_dir is not None:
+        project_root = project_dir.resolve()
+    elif case.get("project_dir"):
+        project_root = resolve_fixture_dir(case["project_dir"])
+    else:
+        project_root = source.parent
     command = [
         str(binary),
         "verify",
@@ -173,12 +229,24 @@ def run_verify(
         "--language",
         case["language"],
         "--project-dir",
-        str(source.parent),
+        str(project_root),
         "--output-dir",
         str(output_dir),
         "--report-level",
         report_level,
     ]
+    if case.get("contract"):
+        contract_path = resolve_fixture(case["contract"])
+        command.extend(["--contract-file", str(contract_path)])
+        if case.get("engine"):
+            command.extend(["--engine", str(case["engine"])])
+        if case.get("max_calls") is not None:
+            command.extend(["--max-calls", str(int(case["max_calls"]))])
+        if case.get("seed") is not None:
+            command.extend(["--seed", str(int(case["seed"]))])
+        command.append("--no-repo-config")
+    elif case.get("no_repo_config"):
+        command.append("--no-repo-config")
     if case.get("base_source"):
         base_source = resolve_fixture(case["base_source"])
         command.extend(
@@ -193,7 +261,17 @@ def run_verify(
         command.extend(extra_args)
 
     started = time.monotonic()
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    process_environment = None
+    if environment:
+        process_environment = os.environ.copy()
+        process_environment.update(environment)
+    completed = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=process_environment,
+    )
     duration_ms = int((time.monotonic() - started) * 1000)
     try:
         report = json.loads(completed.stdout)

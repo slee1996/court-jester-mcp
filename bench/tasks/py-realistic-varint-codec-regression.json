@@ -1,0 +1,51 @@
+{
+  "id": "py-realistic-varint-codec-regression",
+  "title": "ZigZag and multi-byte ULEB128 varint codec wire compatibility regression",
+  "repo_fixture": "realistic_py_varint_codec",
+  "prompt": "Fix codec.py so encode_zigzag maps negative integers bijectively to odd non-negative integers (-2*value - 1) and encode_uleb128 encodes arbitrary non-negative integers across 3+ continuation bytes without truncating above 16383.",
+  "language": "python",
+  "bucket": "contract_differential",
+  "verify_paths": [
+    "codec.py"
+  ],
+  "public_check_commands": [
+    [
+      "python3",
+      "tests/public_checks.py"
+    ]
+  ],
+  "hidden_check_command": [
+    "python3",
+    "{bench_root}/evaluators/realistic_py_varint_codec_hidden.py",
+    "{workspace}"
+  ],
+  "gold_patch_path": "gold/codec_fix.patch",
+  "gold_changed_files": [
+    "codec.py"
+  ],
+  "expected_files": [
+    "codec.py"
+  ],
+  "family": "realistic_repair",
+  "bug_class": "differential_compatibility",
+  "bug_surface": "wire_encoding_roundtrip",
+  "difficulty": "medium",
+  "golden_patch_description": "Restore odd negative zigzag mapping and remove the 2-byte truncation limit in encode_uleb128.",
+  "expected_verify_outcome": "fail",
+  "expected_verify_failure_kinds": [
+    "contract"
+  ],
+  "expected_hidden_failure_without_fix": true,
+  "expected_public_failure_without_fix": false,
+  "uses_project_dir": true,
+  "uses_relative_imports": false,
+  "cross_file": false,
+  "tags": [
+    "python",
+    "realistic",
+    "heuristic_free",
+    "reviewed_contract",
+    "differential",
+    "round_trip"
+  ]
+}

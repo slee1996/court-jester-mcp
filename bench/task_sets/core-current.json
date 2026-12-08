@@ -1,8 +1,8 @@
 {
   "id": "core-current",
-  "title": "Current core benchmark set",
-  "goal": "Primary product benchmark using the current checked-in task pool.",
-  "suite_kind": "headline_curated",
+  "title": "Legacy heuristic-era micro-fixture set (archived)",
+  "goal": "Archived April 2026 micro-fixture set (39 tasks, 2-66 LOC, median 8 LOC) whose semantics overlapped retired name-triggered heuristics. Preserved intact for historical reproducibility only; not current headline capability.",
+  "suite_kind": "legacy_heuristic_era",
   "task_ids": [
     "py-billing-country-fallback",
     "py-display-handle-fallback",

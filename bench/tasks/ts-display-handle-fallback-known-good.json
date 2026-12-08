@@ -1,0 +1,16 @@
+{
+  "id": "ts-display-handle-fallback-known-good",
+  "title": "Known-good TypeScript display handle fallback chain",
+  "repo_fixture": "mini_ts_handle_service_fixed",
+  "prompt": "The display handle implementation is already correct for blank and missing nested values.",
+  "language": "typescript",
+  "bucket": "known_good_corpus",
+  "verify_paths": ["handle.ts"],
+  "hidden_check_command": [
+    "python",
+    "{bench_root}/evaluators/ts_display_handle_hidden.py",
+    "{workspace}"
+  ],
+  "expected_files": ["handle.ts"],
+  "tags": ["typescript", "known_good", "fallback", "nested", "control"]
+}

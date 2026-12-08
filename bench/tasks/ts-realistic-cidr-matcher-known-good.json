@@ -1,0 +1,44 @@
+{
+  "id": "ts-realistic-cidr-matcher-known-good",
+  "title": "Clean IPv4 CIDR subnet matcher utility (known-good precision floor)",
+  "repo_fixture": "realistic_ts_cidr_matcher",
+  "prompt": "Verify subnet.ts preserves its clean IPv4 parsing, CIDR containment, and prefix ordering behavior without regressions.",
+  "language": "typescript",
+  "bucket": "known_good_control",
+  "verify_paths": [
+    "subnet.ts"
+  ],
+  "public_check_commands": [
+    [
+      "node",
+      "--test",
+      "tests/public.test.ts"
+    ]
+  ],
+  "hidden_check_command": [
+    "python3",
+    "{bench_root}/evaluators/realistic_ts_cidr_matcher_hidden.py",
+    "{workspace}"
+  ],
+  "expected_files": [
+    "subnet.ts"
+  ],
+  "family": "realistic_repair",
+  "bug_class": "none",
+  "bug_surface": "known_good_control",
+  "difficulty": "control",
+  "expected_verify_outcome": "pass",
+  "expected_verify_failure_kinds": [],
+  "expected_hidden_failure_without_fix": false,
+  "expected_public_failure_without_fix": false,
+  "uses_project_dir": true,
+  "uses_relative_imports": false,
+  "cross_file": false,
+  "tags": [
+    "typescript",
+    "realistic",
+    "heuristic_free",
+    "known_good",
+    "precision_floor"
+  ]
+}

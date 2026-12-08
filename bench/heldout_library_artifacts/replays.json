@@ -1,0 +1,416 @@
+[
+  {
+    "task": "inflection-acronym",
+    "command": [
+      "/private/tmp/cj-heldout-libraries-final-20261019/court-jester-final-12a0127",
+      "contract",
+      "run",
+      "--file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+      "--language",
+      "python",
+      "--contract-file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/inflection-acronym/fault/campaign_contract.json",
+      "--engine",
+      "deterministic",
+      "--replay-json",
+      "{\"args\":[\"AAa\"],\"path\":\"underscore\"}",
+      "--base-file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/private/inflection-acronym/reference/inflection/__init__.py",
+      "--base-project-dir",
+      "/private/tmp/cj-heldout-libraries-final-20261019/private/inflection-acronym/reference",
+      "--project-dir",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/inflection-acronym/fault",
+      "--max-calls",
+      "8",
+      "--timeout-seconds",
+      "12"
+    ],
+    "original_minimized_failure": {
+      "actual": {
+        "value": "aaa"
+      },
+      "admission": "in_domain",
+      "args": [
+        "AAa"
+      ],
+      "confidence": "contract_backed",
+      "expected": {
+        "value": "a_aa"
+      },
+      "minimized": true,
+      "minimizer": "hypothesis.find",
+      "oracle": "differential",
+      "path": "underscore"
+    },
+    "reproduced": true,
+    "result": {
+      "returncode": 1,
+      "timed_out": false,
+      "stdout": "{\n  \"admitted_calls\": 1,\n  \"base_tree_sha256\": \"4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea\",\n  \"calls\": 1,\n  \"completed_invocations\": 1,\n  \"confidence\": \"contract_backed\",\n  \"contract_sha256\": \"29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31\",\n  \"diagnostics\": [],\n  \"engine\": {\n    \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\",\n    \"python_version\": \"3.9.6\",\n    \"requested\": \"deterministic\",\n    \"search_started\": false,\n    \"version\": \"cj-contract-v1\"\n  },\n  \"evaluated_oracles\": 1,\n  \"failure\": {\n    \"actual\": {\n      \"value\": \"aaa\"\n    },\n    \"admission\": \"in_domain\",\n    \"args\": [\n      \"AAa\"\n    ],\n    \"confidence\": \"contract_backed\",\n    \"expected\": {\n      \"value\": \"a_aa\"\n    },\n    \"minimized\": false,\n    \"oracle\": \"differential\",\n    \"path\": \"underscore\"\n  },\n  \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\",\n  \"max_calls\": 8,\n  \"oracle\": \"reviewed_explicit\",\n  \"phase\": \"completed_oracle\",\n  \"process\": {\n    \"duration_ms\": 199,\n    \"exit_code\": 0,\n    \"memory_error\": false,\n    \"stderr\": \"\",\n    \"stdout\": \"CJ_CONTRACT_RESULT {\\\"admitted_calls\\\": 1, \\\"calls\\\": 1, \\\"completed_invocations\\\": 1, \\\"confidence\\\": \\\"contract_backed\\\", \\\"engine\\\": {\\\"interpreter\\\": \\\"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\\\", \\\"python_version\\\": \\\"3.9.6\\\", \\\"requested\\\": \\\"deterministic\\\", \\\"search_started\\\": false, \\\"version\\\": \\\"cj-contract-v1\\\"}, \\\"evaluated_oracles\\\": 1, \\\"failure\\\": {\\\"actual\\\": {\\\"value\\\": \\\"aaa\\\"}, \\\"admission\\\": \\\"in_domain\\\", \\\"args\\\": [\\\"AAa\\\"], \\\"confidence\\\": \\\"contract_backed\\\", \\\"expected\\\": {\\\"value\\\": \\\"a_aa\\\"}, \\\"minimized\\\": false, \\\"oracle\\\": \\\"differential\\\", \\\"path\\\": \\\"underscore\\\"}, \\\"lifecycle\\\": \\\"fresh_module_per_case; explicit constructors create fresh instances per invocation\\\", \\\"max_calls\\\": 8, \\\"oracle\\\": \\\"reviewed_explicit\\\", \\\"phase\\\": \\\"completed_oracle\\\", \\\"rejected_calls\\\": 0, \\\"schema_version\\\": 1, \\\"seed\\\": 1, \\\"surfaces\\\": [{\\\"calls\\\": 1, \\\"completed_invocations\\\": 1, \\\"defined_in_target\\\": true, \\\"evaluated_oracles\\\": 1, \\\"firstlineno\\\": 397, \\\"path\\\": \\\"underscore\\\", \\\"verdict\\\": \\\"failed\\\"}], \\\"verdict\\\": \\\"fail\\\"}\\n\",\n    \"termination\": {\n      \"exit_code\": 0,\n      \"kind\": \"exited\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"rejected_calls\": 0,\n  \"replay_argv\": [\n    \"court-jester\",\n    \"contract\",\n    \"run\",\n    \"--file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/controls/inflection-acronym/fault/inflection/__init__.py\",\n    \"--language\",\n    \"python\",\n    \"--contract-file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/controls/inflection-acronym/fault/campaign_contract.json\",\n    \"--engine\",\n    \"deterministic\",\n    \"--replay-json\",\n    \"{\\\"args\\\":[\\\"AAa\\\"],\\\"path\\\":\\\"underscore\\\"}\",\n    \"--base-file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/private/inflection-acronym/reference/inflection/__init__.py\",\n    \"--base-project-dir\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/private/inflection-acronym/reference\"\n  ],\n  \"schema_version\": 1,\n  \"seed\": 1,\n  \"surfaces\": [\n    {\n      \"calls\": 1,\n      \"completed_invocations\": 1,\n      \"defined_in_target\": true,\n      \"evaluated_oracles\": 1,\n      \"firstlineno\": 397,\n      \"path\": \"underscore\",\n      \"verdict\": \"failed\"\n    }\n  ],\n  \"verdict\": \"fail\"\n}\n",
+      "stderr": "",
+      "wall_seconds": 0.21759762500000002
+    },
+    "report": {
+      "admitted_calls": 1,
+      "base_tree_sha256": "4e267277e52b02eaceb45317e1648b9c78147664026b9c4427b10d612c0eafea",
+      "calls": 1,
+      "completed_invocations": 1,
+      "confidence": "contract_backed",
+      "contract_sha256": "29e83f702745fa57e350587c754343380aee69032b6a9470a7252484db8c0a31",
+      "diagnostics": [],
+      "engine": {
+        "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+        "python_version": "3.9.6",
+        "requested": "deterministic",
+        "search_started": false,
+        "version": "cj-contract-v1"
+      },
+      "evaluated_oracles": 1,
+      "failure": {
+        "actual": {
+          "value": "aaa"
+        },
+        "admission": "in_domain",
+        "args": [
+          "AAa"
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "a_aa"
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "underscore"
+      },
+      "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+      "max_calls": 8,
+      "oracle": "reviewed_explicit",
+      "phase": "completed_oracle",
+      "process": {
+        "duration_ms": 199,
+        "exit_code": 0,
+        "memory_error": false,
+        "stderr": "",
+        "stdout": "CJ_CONTRACT_RESULT {\"admitted_calls\": 1, \"calls\": 1, \"completed_invocations\": 1, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": false, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 1, \"failure\": {\"actual\": {\"value\": \"aaa\"}, \"admission\": \"in_domain\", \"args\": [\"AAa\"], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"a_aa\"}, \"minimized\": false, \"oracle\": \"differential\", \"path\": \"underscore\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 8, \"oracle\": \"reviewed_explicit\", \"phase\": \"completed_oracle\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 1, \"surfaces\": [{\"calls\": 1, \"completed_invocations\": 1, \"defined_in_target\": true, \"evaluated_oracles\": 1, \"firstlineno\": 397, \"path\": \"underscore\", \"verdict\": \"failed\"}], \"verdict\": \"fail\"}\n",
+        "termination": {
+          "exit_code": 0,
+          "kind": "exited",
+          "signal": null,
+          "signal_name": null
+        },
+        "timed_out": false
+      },
+      "rejected_calls": 0,
+      "replay_argv": [
+        "court-jester",
+        "contract",
+        "run",
+        "--file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/controls/inflection-acronym/fault/inflection/__init__.py",
+        "--language",
+        "python",
+        "--contract-file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/controls/inflection-acronym/fault/campaign_contract.json",
+        "--engine",
+        "deterministic",
+        "--replay-json",
+        "{\"args\":[\"AAa\"],\"path\":\"underscore\"}",
+        "--base-file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/private/inflection-acronym/reference/inflection/__init__.py",
+        "--base-project-dir",
+        "/private/tmp/cj-heldout-libraries-final-20261019/private/inflection-acronym/reference"
+      ],
+      "schema_version": 1,
+      "seed": 1,
+      "surfaces": [
+        {
+          "calls": 1,
+          "completed_invocations": 1,
+          "defined_in_target": true,
+          "evaluated_oracles": 1,
+          "firstlineno": 397,
+          "path": "underscore",
+          "verdict": "failed"
+        }
+      ],
+      "verdict": "fail"
+    }
+  },
+  {
+    "task": "roman-subtractive",
+    "command": [
+      "/private/tmp/cj-heldout-libraries-final-20261019/court-jester-final-12a0127",
+      "contract",
+      "run",
+      "--file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/roman-subtractive/fault/src/roman.py",
+      "--language",
+      "python",
+      "--contract-file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/roman-subtractive/fault/campaign_contract.json",
+      "--engine",
+      "deterministic",
+      "--replay-json",
+      "{\"args\":[899],\"path\":\"toRoman\"}",
+      "--base-file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/private/roman-subtractive/reference/src/roman.py",
+      "--base-project-dir",
+      "/private/tmp/cj-heldout-libraries-final-20261019/private/roman-subtractive/reference",
+      "--project-dir",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/roman-subtractive/fault",
+      "--max-calls",
+      "8",
+      "--timeout-seconds",
+      "12"
+    ],
+    "original_minimized_failure": {
+      "actual": {
+        "value": "CM"
+      },
+      "admission": "in_domain",
+      "args": [
+        899
+      ],
+      "confidence": "contract_backed",
+      "expected": {
+        "value": "DCCCXCIX"
+      },
+      "minimized": true,
+      "minimizer": "hypothesis.find",
+      "oracle": "differential",
+      "path": "toRoman"
+    },
+    "reproduced": true,
+    "result": {
+      "returncode": 1,
+      "timed_out": false,
+      "stdout": "{\n  \"admitted_calls\": 1,\n  \"base_tree_sha256\": \"c8a7e3dca3a18839402961ed568683d8fd777a7087639db31be347580c945d74\",\n  \"calls\": 1,\n  \"completed_invocations\": 1,\n  \"confidence\": \"contract_backed\",\n  \"contract_sha256\": \"19b27ebf7adc6e271feada3a491cf6f054774a384a112a274157aa3710cd7c65\",\n  \"diagnostics\": [],\n  \"engine\": {\n    \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\",\n    \"python_version\": \"3.9.6\",\n    \"requested\": \"deterministic\",\n    \"search_started\": false,\n    \"version\": \"cj-contract-v1\"\n  },\n  \"evaluated_oracles\": 1,\n  \"failure\": {\n    \"actual\": {\n      \"value\": \"CM\"\n    },\n    \"admission\": \"in_domain\",\n    \"args\": [\n      899\n    ],\n    \"confidence\": \"contract_backed\",\n    \"expected\": {\n      \"value\": \"DCCCXCIX\"\n    },\n    \"minimized\": false,\n    \"oracle\": \"differential\",\n    \"path\": \"toRoman\"\n  },\n  \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\",\n  \"max_calls\": 8,\n  \"oracle\": \"reviewed_explicit\",\n  \"phase\": \"completed_oracle\",\n  \"process\": {\n    \"duration_ms\": 192,\n    \"exit_code\": 0,\n    \"memory_error\": false,\n    \"stderr\": \"\",\n    \"stdout\": \"CJ_CONTRACT_RESULT {\\\"admitted_calls\\\": 1, \\\"calls\\\": 1, \\\"completed_invocations\\\": 1, \\\"confidence\\\": \\\"contract_backed\\\", \\\"engine\\\": {\\\"interpreter\\\": \\\"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\\\", \\\"python_version\\\": \\\"3.9.6\\\", \\\"requested\\\": \\\"deterministic\\\", \\\"search_started\\\": false, \\\"version\\\": \\\"cj-contract-v1\\\"}, \\\"evaluated_oracles\\\": 1, \\\"failure\\\": {\\\"actual\\\": {\\\"value\\\": \\\"CM\\\"}, \\\"admission\\\": \\\"in_domain\\\", \\\"args\\\": [899], \\\"confidence\\\": \\\"contract_backed\\\", \\\"expected\\\": {\\\"value\\\": \\\"DCCCXCIX\\\"}, \\\"minimized\\\": false, \\\"oracle\\\": \\\"differential\\\", \\\"path\\\": \\\"toRoman\\\"}, \\\"lifecycle\\\": \\\"fresh_module_per_case; explicit constructors create fresh instances per invocation\\\", \\\"max_calls\\\": 8, \\\"oracle\\\": \\\"reviewed_explicit\\\", \\\"phase\\\": \\\"completed_oracle\\\", \\\"rejected_calls\\\": 0, \\\"schema_version\\\": 1, \\\"seed\\\": 1, \\\"surfaces\\\": [{\\\"calls\\\": 1, \\\"completed_invocations\\\": 1, \\\"defined_in_target\\\": true, \\\"evaluated_oracles\\\": 1, \\\"firstlineno\\\": 64, \\\"path\\\": \\\"toRoman\\\", \\\"verdict\\\": \\\"failed\\\"}], \\\"verdict\\\": \\\"fail\\\"}\\n\",\n    \"termination\": {\n      \"exit_code\": 0,\n      \"kind\": \"exited\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"rejected_calls\": 0,\n  \"replay_argv\": [\n    \"court-jester\",\n    \"contract\",\n    \"run\",\n    \"--file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/controls/roman-subtractive/fault/src/roman.py\",\n    \"--language\",\n    \"python\",\n    \"--contract-file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/controls/roman-subtractive/fault/campaign_contract.json\",\n    \"--engine\",\n    \"deterministic\",\n    \"--replay-json\",\n    \"{\\\"args\\\":[899],\\\"path\\\":\\\"toRoman\\\"}\",\n    \"--base-file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/private/roman-subtractive/reference/src/roman.py\",\n    \"--base-project-dir\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/private/roman-subtractive/reference\"\n  ],\n  \"schema_version\": 1,\n  \"seed\": 1,\n  \"surfaces\": [\n    {\n      \"calls\": 1,\n      \"completed_invocations\": 1,\n      \"defined_in_target\": true,\n      \"evaluated_oracles\": 1,\n      \"firstlineno\": 64,\n      \"path\": \"toRoman\",\n      \"verdict\": \"failed\"\n    }\n  ],\n  \"verdict\": \"fail\"\n}\n",
+      "stderr": "",
+      "wall_seconds": 0.209010709
+    },
+    "report": {
+      "admitted_calls": 1,
+      "base_tree_sha256": "c8a7e3dca3a18839402961ed568683d8fd777a7087639db31be347580c945d74",
+      "calls": 1,
+      "completed_invocations": 1,
+      "confidence": "contract_backed",
+      "contract_sha256": "19b27ebf7adc6e271feada3a491cf6f054774a384a112a274157aa3710cd7c65",
+      "diagnostics": [],
+      "engine": {
+        "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+        "python_version": "3.9.6",
+        "requested": "deterministic",
+        "search_started": false,
+        "version": "cj-contract-v1"
+      },
+      "evaluated_oracles": 1,
+      "failure": {
+        "actual": {
+          "value": "CM"
+        },
+        "admission": "in_domain",
+        "args": [
+          899
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": "DCCCXCIX"
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "toRoman"
+      },
+      "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+      "max_calls": 8,
+      "oracle": "reviewed_explicit",
+      "phase": "completed_oracle",
+      "process": {
+        "duration_ms": 192,
+        "exit_code": 0,
+        "memory_error": false,
+        "stderr": "",
+        "stdout": "CJ_CONTRACT_RESULT {\"admitted_calls\": 1, \"calls\": 1, \"completed_invocations\": 1, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": false, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 1, \"failure\": {\"actual\": {\"value\": \"CM\"}, \"admission\": \"in_domain\", \"args\": [899], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"DCCCXCIX\"}, \"minimized\": false, \"oracle\": \"differential\", \"path\": \"toRoman\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 8, \"oracle\": \"reviewed_explicit\", \"phase\": \"completed_oracle\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 1, \"surfaces\": [{\"calls\": 1, \"completed_invocations\": 1, \"defined_in_target\": true, \"evaluated_oracles\": 1, \"firstlineno\": 64, \"path\": \"toRoman\", \"verdict\": \"failed\"}], \"verdict\": \"fail\"}\n",
+        "termination": {
+          "exit_code": 0,
+          "kind": "exited",
+          "signal": null,
+          "signal_name": null
+        },
+        "timed_out": false
+      },
+      "rejected_calls": 0,
+      "replay_argv": [
+        "court-jester",
+        "contract",
+        "run",
+        "--file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/controls/roman-subtractive/fault/src/roman.py",
+        "--language",
+        "python",
+        "--contract-file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/controls/roman-subtractive/fault/campaign_contract.json",
+        "--engine",
+        "deterministic",
+        "--replay-json",
+        "{\"args\":[899],\"path\":\"toRoman\"}",
+        "--base-file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/private/roman-subtractive/reference/src/roman.py",
+        "--base-project-dir",
+        "/private/tmp/cj-heldout-libraries-final-20261019/private/roman-subtractive/reference"
+      ],
+      "schema_version": 1,
+      "seed": 1,
+      "surfaces": [
+        {
+          "calls": 1,
+          "completed_invocations": 1,
+          "defined_in_target": true,
+          "evaluated_oracles": 1,
+          "firstlineno": 64,
+          "path": "toRoman",
+          "verdict": "failed"
+        }
+      ],
+      "verdict": "fail"
+    }
+  },
+  {
+    "task": "shortuuid-length",
+    "command": [
+      "/private/tmp/cj-heldout-libraries-final-20261019/court-jester-final-12a0127",
+      "contract",
+      "run",
+      "--file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/shortuuid-length/fault/shortuuid/main.py",
+      "--language",
+      "python",
+      "--contract-file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/shortuuid-length/fault/campaign_contract.json",
+      "--engine",
+      "deterministic",
+      "--replay-json",
+      "{\"args\":[1],\"path\":\"encoded_length\"}",
+      "--base-file",
+      "/private/tmp/cj-heldout-libraries-final-20261019/private/shortuuid-length/reference/shortuuid/main.py",
+      "--base-project-dir",
+      "/private/tmp/cj-heldout-libraries-final-20261019/private/shortuuid-length/reference",
+      "--project-dir",
+      "/private/tmp/cj-heldout-libraries-final-20261019/controls/shortuuid-length/fault",
+      "--max-calls",
+      "8",
+      "--timeout-seconds",
+      "12"
+    ],
+    "original_minimized_failure": {
+      "actual": {
+        "value": 1
+      },
+      "admission": "in_domain",
+      "args": [
+        1
+      ],
+      "confidence": "contract_backed",
+      "expected": {
+        "value": 2
+      },
+      "minimized": true,
+      "minimizer": "hypothesis.find",
+      "oracle": "differential",
+      "path": "encoded_length"
+    },
+    "reproduced": true,
+    "result": {
+      "returncode": 1,
+      "timed_out": false,
+      "stdout": "{\n  \"admitted_calls\": 1,\n  \"base_tree_sha256\": \"bf50c6c6e6a15e7cf52d5a5b6cf765363a3ab4d107dc36cb83577269caf09968\",\n  \"calls\": 1,\n  \"completed_invocations\": 1,\n  \"confidence\": \"contract_backed\",\n  \"contract_sha256\": \"af33a9c85f6e3b8a22c222474eebc0e0a147d7c059fb15e191f77af02b4ed973\",\n  \"diagnostics\": [],\n  \"engine\": {\n    \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\",\n    \"python_version\": \"3.9.6\",\n    \"requested\": \"deterministic\",\n    \"search_started\": false,\n    \"version\": \"cj-contract-v1\"\n  },\n  \"evaluated_oracles\": 1,\n  \"failure\": {\n    \"actual\": {\n      \"value\": 1\n    },\n    \"admission\": \"in_domain\",\n    \"args\": [\n      1\n    ],\n    \"confidence\": \"contract_backed\",\n    \"expected\": {\n      \"value\": 2\n    },\n    \"minimized\": false,\n    \"oracle\": \"differential\",\n    \"path\": \"encoded_length\"\n  },\n  \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\",\n  \"max_calls\": 8,\n  \"oracle\": \"reviewed_explicit\",\n  \"phase\": \"completed_oracle\",\n  \"process\": {\n    \"duration_ms\": 195,\n    \"exit_code\": 0,\n    \"memory_error\": false,\n    \"stderr\": \"\",\n    \"stdout\": \"CJ_CONTRACT_RESULT {\\\"admitted_calls\\\": 1, \\\"calls\\\": 1, \\\"completed_invocations\\\": 1, \\\"confidence\\\": \\\"contract_backed\\\", \\\"engine\\\": {\\\"interpreter\\\": \\\"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\\\", \\\"python_version\\\": \\\"3.9.6\\\", \\\"requested\\\": \\\"deterministic\\\", \\\"search_started\\\": false, \\\"version\\\": \\\"cj-contract-v1\\\"}, \\\"evaluated_oracles\\\": 1, \\\"failure\\\": {\\\"actual\\\": {\\\"value\\\": 1}, \\\"admission\\\": \\\"in_domain\\\", \\\"args\\\": [1], \\\"confidence\\\": \\\"contract_backed\\\", \\\"expected\\\": {\\\"value\\\": 2}, \\\"minimized\\\": false, \\\"oracle\\\": \\\"differential\\\", \\\"path\\\": \\\"encoded_length\\\"}, \\\"lifecycle\\\": \\\"fresh_module_per_case; explicit constructors create fresh instances per invocation\\\", \\\"max_calls\\\": 8, \\\"oracle\\\": \\\"reviewed_explicit\\\", \\\"phase\\\": \\\"completed_oracle\\\", \\\"rejected_calls\\\": 0, \\\"schema_version\\\": 1, \\\"seed\\\": 1, \\\"surfaces\\\": [{\\\"calls\\\": 1, \\\"completed_invocations\\\": 1, \\\"defined_in_target\\\": true, \\\"evaluated_oracles\\\": 1, \\\"firstlineno\\\": 124, \\\"path\\\": \\\"encoded_length\\\", \\\"verdict\\\": \\\"failed\\\"}], \\\"verdict\\\": \\\"fail\\\"}\\n\",\n    \"termination\": {\n      \"exit_code\": 0,\n      \"kind\": \"exited\",\n      \"signal\": null,\n      \"signal_name\": null\n    },\n    \"timed_out\": false\n  },\n  \"rejected_calls\": 0,\n  \"replay_argv\": [\n    \"court-jester\",\n    \"contract\",\n    \"run\",\n    \"--file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/controls/shortuuid-length/fault/shortuuid/main.py\",\n    \"--language\",\n    \"python\",\n    \"--contract-file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/controls/shortuuid-length/fault/campaign_contract.json\",\n    \"--engine\",\n    \"deterministic\",\n    \"--replay-json\",\n    \"{\\\"args\\\":[1],\\\"path\\\":\\\"encoded_length\\\"}\",\n    \"--base-file\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/private/shortuuid-length/reference/shortuuid/main.py\",\n    \"--base-project-dir\",\n    \"/private/tmp/cj-heldout-libraries-final-20261019/private/shortuuid-length/reference\"\n  ],\n  \"schema_version\": 1,\n  \"seed\": 1,\n  \"surfaces\": [\n    {\n      \"calls\": 1,\n      \"completed_invocations\": 1,\n      \"defined_in_target\": true,\n      \"evaluated_oracles\": 1,\n      \"firstlineno\": 124,\n      \"path\": \"encoded_length\",\n      \"verdict\": \"failed\"\n    }\n  ],\n  \"verdict\": \"fail\"\n}\n",
+      "stderr": "",
+      "wall_seconds": 0.20982029199999996
+    },
+    "report": {
+      "admitted_calls": 1,
+      "base_tree_sha256": "bf50c6c6e6a15e7cf52d5a5b6cf765363a3ab4d107dc36cb83577269caf09968",
+      "calls": 1,
+      "completed_invocations": 1,
+      "confidence": "contract_backed",
+      "contract_sha256": "af33a9c85f6e3b8a22c222474eebc0e0a147d7c059fb15e191f77af02b4ed973",
+      "diagnostics": [],
+      "engine": {
+        "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+        "python_version": "3.9.6",
+        "requested": "deterministic",
+        "search_started": false,
+        "version": "cj-contract-v1"
+      },
+      "evaluated_oracles": 1,
+      "failure": {
+        "actual": {
+          "value": 1
+        },
+        "admission": "in_domain",
+        "args": [
+          1
+        ],
+        "confidence": "contract_backed",
+        "expected": {
+          "value": 2
+        },
+        "minimized": false,
+        "oracle": "differential",
+        "path": "encoded_length"
+      },
+      "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+      "max_calls": 8,
+      "oracle": "reviewed_explicit",
+      "phase": "completed_oracle",
+      "process": {
+        "duration_ms": 195,
+        "exit_code": 0,
+        "memory_error": false,
+        "stderr": "",
+        "stdout": "CJ_CONTRACT_RESULT {\"admitted_calls\": 1, \"calls\": 1, \"completed_invocations\": 1, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": false, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 1, \"failure\": {\"actual\": {\"value\": 1}, \"admission\": \"in_domain\", \"args\": [1], \"confidence\": \"contract_backed\", \"expected\": {\"value\": 2}, \"minimized\": false, \"oracle\": \"differential\", \"path\": \"encoded_length\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 8, \"oracle\": \"reviewed_explicit\", \"phase\": \"completed_oracle\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 1, \"surfaces\": [{\"calls\": 1, \"completed_invocations\": 1, \"defined_in_target\": true, \"evaluated_oracles\": 1, \"firstlineno\": 124, \"path\": \"encoded_length\", \"verdict\": \"failed\"}], \"verdict\": \"fail\"}\n",
+        "termination": {
+          "exit_code": 0,
+          "kind": "exited",
+          "signal": null,
+          "signal_name": null
+        },
+        "timed_out": false
+      },
+      "rejected_calls": 0,
+      "replay_argv": [
+        "court-jester",
+        "contract",
+        "run",
+        "--file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/controls/shortuuid-length/fault/shortuuid/main.py",
+        "--language",
+        "python",
+        "--contract-file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/controls/shortuuid-length/fault/campaign_contract.json",
+        "--engine",
+        "deterministic",
+        "--replay-json",
+        "{\"args\":[1],\"path\":\"encoded_length\"}",
+        "--base-file",
+        "/private/tmp/cj-heldout-libraries-final-20261019/private/shortuuid-length/reference/shortuuid/main.py",
+        "--base-project-dir",
+        "/private/tmp/cj-heldout-libraries-final-20261019/private/shortuuid-length/reference"
+      ],
+      "schema_version": 1,
+      "seed": 1,
+      "surfaces": [
+        {
+          "calls": 1,
+          "completed_invocations": 1,
+          "defined_in_target": true,
+          "evaluated_oracles": 1,
+          "firstlineno": 124,
+          "path": "encoded_length",
+          "verdict": "failed"
+        }
+      ],
+      "verdict": "fail"
+    }
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "binary_sha256": "247429a048ee1e8c80f8ad4b2aa1289b901c7e27828ea1cb1fc09a0662728eb1",
+  "build": "Parent corrected integrated release build including pre-existing dirty source; not an unmodified release tag",
+  "remote_binary": "/private/tmp/cj-heldout-libraries-definitive-20261019/court-jester-corrected",
+  "worker_ran_repository_build": false,
+  "preliminary_binary_reused": false,
+  "frozen_candidates_restarted": true,
+  "original_binary_independent_baselines_retained": true,
+  "concurrency_note": "At most six repair cells; parent ran a brief independent smoke in another workspace around campaign start. Sequential final clean/fault and branch engine controls run after all model calls. Timing is end-to-end on a shared host, not dedicated-core CPU time."
+}

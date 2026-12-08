@@ -1,0 +1,1072 @@
+[
+  {
+    "task": "inflection-acronym",
+    "state": "clean",
+    "engine": "cj",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"underscore\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.210334791, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 2.569011625,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 256,
+        "budget_exhausted": true,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "deterministic",
+          "search_started": true,
+          "version": "cj-contract-v1"
+        },
+        "evaluated_oracles": 256,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "underscore",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 2.210334791,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"underscore\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.210334791, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "inflection-acronym",
+    "state": "clean",
+    "engine": "hypothesis",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"underscore\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 6.533332833, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 6.580809541000001,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 256,
+        "budget_exhausted": true,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "hypothesis",
+          "search_started": true,
+          "version": "6.141.1"
+        },
+        "evaluated_oracles": 256,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "underscore",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 6.533332833,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"underscore\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 6.533332833, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "inflection-acronym",
+    "state": "clean",
+    "engine": "atheris",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 13, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 254, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"underscore\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 4.865459167, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 4.914779625000001,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 256,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "instrumented_target_functions": 13,
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "native_units": 254,
+          "python_version": "3.9.6",
+          "requested": "atheris",
+          "search_started": true,
+          "target_instrumentation": "atheris.instrument_imports+instrument_func_owned_tree",
+          "version": "2.3.0"
+        },
+        "evaluated_oracles": 256,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "underscore",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 4.865459167,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 13, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 254, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"underscore\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 4.865459167, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "inflection-acronym",
+    "state": "fault",
+    "engine": "cj",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 12, \"calls\": 12, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 12, \"failure\": {\"actual\": {\"value\": \"l_uu_hne\"}, \"admission\": \"in_domain\", \"args\": [\"lUuHNe\"], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"l_uu_h_ne\"}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"underscore\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 12, \"evaluated_oracles\": 12, \"path\": \"underscore\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.12360999999999998, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 0.16748441600000064,
+      "verdict": "fail",
+      "report": {
+        "admitted_calls": 12,
+        "calls": 12,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "deterministic",
+          "search_started": true,
+          "version": "cj-contract-v1"
+        },
+        "evaluated_oracles": 12,
+        "failure": {
+          "actual": {
+            "value": "l_uu_hne"
+          },
+          "admission": "in_domain",
+          "args": [
+            "lUuHNe"
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": "l_uu_h_ne"
+          },
+          "minimized": true,
+          "minimizer": "domain_preserving_local_reduction",
+          "oracle": "differential",
+          "path": "underscore"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 12,
+            "evaluated_oracles": 12,
+            "path": "underscore",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "fail",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 0.12360999999999998,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 12, \"calls\": 12, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 12, \"failure\": {\"actual\": {\"value\": \"l_uu_hne\"}, \"admission\": \"in_domain\", \"args\": [\"lUuHNe\"], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"l_uu_h_ne\"}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"underscore\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 12, \"evaluated_oracles\": 12, \"path\": \"underscore\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.12360999999999998, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "inflection-acronym",
+    "state": "fault",
+    "engine": "hypothesis",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 30, \"calls\": 30, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 30, \"failure\": {\"actual\": {\"value\": \"aaa\"}, \"admission\": \"in_domain\", \"args\": [\"AAa\"], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"a_aa\"}, \"minimized\": true, \"minimizer\": \"hypothesis.find\", \"oracle\": \"differential\", \"path\": \"underscore\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 30, \"evaluated_oracles\": 30, \"path\": \"underscore\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.9129974169999999, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 0.9578538749999996,
+      "verdict": "fail",
+      "report": {
+        "admitted_calls": 30,
+        "calls": 30,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "hypothesis",
+          "search_started": true,
+          "version": "6.141.1"
+        },
+        "evaluated_oracles": 30,
+        "failure": {
+          "actual": {
+            "value": "aaa"
+          },
+          "admission": "in_domain",
+          "args": [
+            "AAa"
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": "a_aa"
+          },
+          "minimized": true,
+          "minimizer": "hypothesis.find",
+          "oracle": "differential",
+          "path": "underscore"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 30,
+            "evaluated_oracles": 30,
+            "path": "underscore",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "fail",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 0.9129974169999999,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 30, \"calls\": 30, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 30, \"failure\": {\"actual\": {\"value\": \"aaa\"}, \"admission\": \"in_domain\", \"args\": [\"AAa\"], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"a_aa\"}, \"minimized\": true, \"minimizer\": \"hypothesis.find\", \"oracle\": \"differential\", \"path\": \"underscore\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 30, \"evaluated_oracles\": 30, \"path\": \"underscore\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.9129974169999999, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "inflection-acronym",
+    "state": "fault",
+    "engine": "atheris",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 146, \"calls\": 146, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 13, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 132, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 146, \"failure\": {\"actual\": {\"value\": \"kkl\"}, \"admission\": \"in_domain\", \"args\": [\"KKl\"], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"k_kl\"}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"underscore\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"reason\": \"SystemExit: -1\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 146, \"evaluated_oracles\": 146, \"path\": \"underscore\", \"verdict\": \"failed\"}], \"verdict\": \"inconclusive\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.7516974999999997, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 2.8003951250000014,
+      "verdict": "inconclusive",
+      "report": {
+        "admitted_calls": 146,
+        "calls": 146,
+        "confidence": "contract_backed",
+        "engine": {
+          "instrumented_target_functions": 13,
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "native_units": 132,
+          "python_version": "3.9.6",
+          "requested": "atheris",
+          "search_started": true,
+          "target_instrumentation": "atheris.instrument_imports+instrument_func_owned_tree",
+          "version": "2.3.0"
+        },
+        "evaluated_oracles": 146,
+        "failure": {
+          "actual": {
+            "value": "kkl"
+          },
+          "admission": "in_domain",
+          "args": [
+            "KKl"
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": "k_kl"
+          },
+          "minimized": true,
+          "minimizer": "domain_preserving_local_reduction",
+          "oracle": "differential",
+          "path": "underscore"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "reason": "SystemExit: -1",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 146,
+            "evaluated_oracles": 146,
+            "path": "underscore",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "inconclusive",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 2.7516974999999997,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 146, \"calls\": 146, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 13, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 132, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 146, \"failure\": {\"actual\": {\"value\": \"kkl\"}, \"admission\": \"in_domain\", \"args\": [\"KKl\"], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"k_kl\"}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"underscore\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"reason\": \"SystemExit: -1\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 146, \"evaluated_oracles\": 146, \"path\": \"underscore\", \"verdict\": \"failed\"}], \"verdict\": \"inconclusive\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.7516974999999997, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "roman-subtractive",
+    "state": "clean",
+    "engine": "cj",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"toRoman\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.45834125, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 2.5073799580000014,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 256,
+        "budget_exhausted": true,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "deterministic",
+          "search_started": true,
+          "version": "cj-contract-v1"
+        },
+        "evaluated_oracles": 256,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "toRoman",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 2.45834125,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"toRoman\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.45834125, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "roman-subtractive",
+    "state": "clean",
+    "engine": "hypothesis",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"toRoman\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 6.416773709, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 6.462749207999998,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 256,
+        "budget_exhausted": true,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "hypothesis",
+          "search_started": true,
+          "version": "6.141.1"
+        },
+        "evaluated_oracles": 256,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "toRoman",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 6.416773709,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"toRoman\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 6.416773709, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "roman-subtractive",
+    "state": "clean",
+    "engine": "atheris",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 4, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 253, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"toRoman\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 4.0614815, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 4.106724042,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 256,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "instrumented_target_functions": 4,
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "native_units": 253,
+          "python_version": "3.9.6",
+          "requested": "atheris",
+          "search_started": true,
+          "target_instrumentation": "atheris.instrument_imports+instrument_func_owned_tree",
+          "version": "2.3.0"
+        },
+        "evaluated_oracles": 256,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "toRoman",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 4.0614815,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 4, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 253, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"toRoman\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 4.0614815, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "roman-subtractive",
+    "state": "fault",
+    "engine": "cj",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 256, \"failure\": {\"actual\": {\"value\": \"MMMMCMXXXVIII\"}, \"admission\": \"in_domain\", \"args\": [4937], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"MMMMCMXXXVII\"}, \"minimized\": false, \"oracle\": \"differential\", \"path\": \"toRoman\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"toRoman\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.209824208, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 2.2534916249999988,
+      "verdict": "fail",
+      "report": {
+        "admitted_calls": 256,
+        "budget_exhausted": true,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "deterministic",
+          "search_started": true,
+          "version": "cj-contract-v1"
+        },
+        "evaluated_oracles": 256,
+        "failure": {
+          "actual": {
+            "value": "MMMMCMXXXVIII"
+          },
+          "admission": "in_domain",
+          "args": [
+            4937
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": "MMMMCMXXXVII"
+          },
+          "minimized": false,
+          "oracle": "differential",
+          "path": "toRoman"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "toRoman",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "fail",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 2.209824208,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 256, \"failure\": {\"actual\": {\"value\": \"MMMMCMXXXVIII\"}, \"admission\": \"in_domain\", \"args\": [4937], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"MMMMCMXXXVII\"}, \"minimized\": false, \"oracle\": \"differential\", \"path\": \"toRoman\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"toRoman\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.209824208, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "roman-subtractive",
+    "state": "fault",
+    "engine": "hypothesis",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 30, \"calls\": 30, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 30, \"failure\": {\"actual\": {\"value\": \"CM\"}, \"admission\": \"in_domain\", \"args\": [899], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"DCCCXCIX\"}, \"minimized\": true, \"minimizer\": \"hypothesis.find\", \"oracle\": \"differential\", \"path\": \"toRoman\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 30, \"evaluated_oracles\": 30, \"path\": \"toRoman\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.815788667, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 0.8590502919999992,
+      "verdict": "fail",
+      "report": {
+        "admitted_calls": 30,
+        "calls": 30,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "hypothesis",
+          "search_started": true,
+          "version": "6.141.1"
+        },
+        "evaluated_oracles": 30,
+        "failure": {
+          "actual": {
+            "value": "CM"
+          },
+          "admission": "in_domain",
+          "args": [
+            899
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": "DCCCXCIX"
+          },
+          "minimized": true,
+          "minimizer": "hypothesis.find",
+          "oracle": "differential",
+          "path": "toRoman"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 30,
+            "evaluated_oracles": 30,
+            "path": "toRoman",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "fail",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 0.815788667,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 30, \"calls\": 30, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 30, \"failure\": {\"actual\": {\"value\": \"CM\"}, \"admission\": \"in_domain\", \"args\": [899], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"DCCCXCIX\"}, \"minimized\": true, \"minimizer\": \"hypothesis.find\", \"oracle\": \"differential\", \"path\": \"toRoman\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 30, \"evaluated_oracles\": 30, \"path\": \"toRoman\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.815788667, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "roman-subtractive",
+    "state": "fault",
+    "engine": "atheris",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 142, \"calls\": 142, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 4, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 10, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 142, \"failure\": {\"actual\": {\"value\": \"MMCM\"}, \"admission\": \"in_domain\", \"args\": [2899], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"MMDCCCXCIX\"}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"toRoman\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"reason\": \"SystemExit: -1\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 142, \"evaluated_oracles\": 142, \"path\": \"toRoman\", \"verdict\": \"failed\"}], \"verdict\": \"inconclusive\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.2311020000000004, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 2.2747215420000018,
+      "verdict": "inconclusive",
+      "report": {
+        "admitted_calls": 142,
+        "calls": 142,
+        "confidence": "contract_backed",
+        "engine": {
+          "instrumented_target_functions": 4,
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "native_units": 10,
+          "python_version": "3.9.6",
+          "requested": "atheris",
+          "search_started": true,
+          "target_instrumentation": "atheris.instrument_imports+instrument_func_owned_tree",
+          "version": "2.3.0"
+        },
+        "evaluated_oracles": 142,
+        "failure": {
+          "actual": {
+            "value": "MMCM"
+          },
+          "admission": "in_domain",
+          "args": [
+            2899
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": "MMDCCCXCIX"
+          },
+          "minimized": true,
+          "minimizer": "domain_preserving_local_reduction",
+          "oracle": "differential",
+          "path": "toRoman"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "reason": "SystemExit: -1",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 142,
+            "evaluated_oracles": 142,
+            "path": "toRoman",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "inconclusive",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 2.2311020000000004,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 142, \"calls\": 142, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 4, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 10, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 142, \"failure\": {\"actual\": {\"value\": \"MMCM\"}, \"admission\": \"in_domain\", \"args\": [2899], \"confidence\": \"contract_backed\", \"expected\": {\"value\": \"MMDCCCXCIX\"}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"toRoman\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"reason\": \"SystemExit: -1\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 142, \"evaluated_oracles\": 142, \"path\": \"toRoman\", \"verdict\": \"failed\"}], \"verdict\": \"inconclusive\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.2311020000000004, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "shortuuid-length",
+    "state": "clean",
+    "engine": "cj",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"encoded_length\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.397559958, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 2.436642958,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 256,
+        "budget_exhausted": true,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "deterministic",
+          "search_started": true,
+          "version": "cj-contract-v1"
+        },
+        "evaluated_oracles": 256,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "encoded_length",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 2.397559958,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"budget_exhausted\": true, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"encoded_length\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 2.397559958, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "shortuuid-length",
+    "state": "clean",
+    "engine": "hypothesis",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 130, \"calls\": 130, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 130, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 130, \"evaluated_oracles\": 130, \"path\": \"encoded_length\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 3.45279275, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 3.4929549579999986,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 130,
+        "calls": 130,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "hypothesis",
+          "search_started": true,
+          "version": "6.141.1"
+        },
+        "evaluated_oracles": 130,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 130,
+            "evaluated_oracles": 130,
+            "path": "encoded_length",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 3.45279275,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 130, \"calls\": 130, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 130, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 130, \"evaluated_oracles\": 130, \"path\": \"encoded_length\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 3.45279275, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "shortuuid-length",
+    "state": "clean",
+    "engine": "atheris",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 256, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 11, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 256, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"encoded_length\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 4.2490387499999995, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 4.289876499999998,
+      "verdict": "pass",
+      "report": {
+        "admitted_calls": 256,
+        "calls": 256,
+        "confidence": "contract_backed",
+        "engine": {
+          "instrumented_target_functions": 11,
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "native_units": 256,
+          "python_version": "3.9.6",
+          "requested": "atheris",
+          "search_started": true,
+          "target_instrumentation": "atheris.instrument_imports+instrument_func_owned_tree",
+          "version": "2.3.0"
+        },
+        "evaluated_oracles": 256,
+        "failure": null,
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 256,
+            "evaluated_oracles": 256,
+            "path": "encoded_length",
+            "verdict": "checked"
+          }
+        ],
+        "verdict": "pass",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 4.2490387499999995,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 256, \"calls\": 256, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 11, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 256, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 256, \"failure\": null, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 256, \"evaluated_oracles\": 256, \"path\": \"encoded_length\", \"verdict\": \"checked\"}], \"verdict\": \"pass\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 4.2490387499999995, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "shortuuid-length",
+    "state": "fault",
+    "engine": "cj",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 7, \"calls\": 7, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 7, \"failure\": {\"actual\": {\"value\": 1}, \"admission\": \"in_domain\", \"args\": [1], \"confidence\": \"contract_backed\", \"expected\": {\"value\": 2}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"encoded_length\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 7, \"evaluated_oracles\": 7, \"path\": \"encoded_length\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.087638959, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 0.1269856250000032,
+      "verdict": "fail",
+      "report": {
+        "admitted_calls": 7,
+        "calls": 7,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "deterministic",
+          "search_started": true,
+          "version": "cj-contract-v1"
+        },
+        "evaluated_oracles": 7,
+        "failure": {
+          "actual": {
+            "value": 1
+          },
+          "admission": "in_domain",
+          "args": [
+            1
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": 2
+          },
+          "minimized": true,
+          "minimizer": "domain_preserving_local_reduction",
+          "oracle": "differential",
+          "path": "encoded_length"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 7,
+            "evaluated_oracles": 7,
+            "path": "encoded_length",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "fail",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 0.087638959,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 7, \"calls\": 7, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"deterministic\", \"search_started\": true, \"version\": \"cj-contract-v1\"}, \"evaluated_oracles\": 7, \"failure\": {\"actual\": {\"value\": 1}, \"admission\": \"in_domain\", \"args\": [1], \"confidence\": \"contract_backed\", \"expected\": {\"value\": 2}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"encoded_length\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 7, \"evaluated_oracles\": 7, \"path\": \"encoded_length\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.087638959, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "shortuuid-length",
+    "state": "fault",
+    "engine": "hypothesis",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 7, \"calls\": 7, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 7, \"failure\": {\"actual\": {\"value\": 1}, \"admission\": \"in_domain\", \"args\": [1], \"confidence\": \"contract_backed\", \"expected\": {\"value\": 2}, \"minimized\": true, \"minimizer\": \"hypothesis.find\", \"oracle\": \"differential\", \"path\": \"encoded_length\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 7, \"evaluated_oracles\": 7, \"path\": \"encoded_length\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.266922625, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 0.3123894159999949,
+      "verdict": "fail",
+      "report": {
+        "admitted_calls": 7,
+        "calls": 7,
+        "confidence": "contract_backed",
+        "engine": {
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "python_version": "3.9.6",
+          "requested": "hypothesis",
+          "search_started": true,
+          "version": "6.141.1"
+        },
+        "evaluated_oracles": 7,
+        "failure": {
+          "actual": {
+            "value": 1
+          },
+          "admission": "in_domain",
+          "args": [
+            1
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": 2
+          },
+          "minimized": true,
+          "minimizer": "hypothesis.find",
+          "oracle": "differential",
+          "path": "encoded_length"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 7,
+            "evaluated_oracles": 7,
+            "path": "encoded_length",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "fail",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 0.266922625,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 7, \"calls\": 7, \"confidence\": \"contract_backed\", \"engine\": {\"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"python_version\": \"3.9.6\", \"requested\": \"hypothesis\", \"search_started\": true, \"version\": \"6.141.1\"}, \"evaluated_oracles\": 7, \"failure\": {\"actual\": {\"value\": 1}, \"admission\": \"in_domain\", \"args\": [1], \"confidence\": \"contract_backed\", \"expected\": {\"value\": 2}, \"minimized\": true, \"minimizer\": \"hypothesis.find\", \"oracle\": \"differential\", \"path\": \"encoded_length\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 7, \"evaluated_oracles\": 7, \"path\": \"encoded_length\", \"verdict\": \"failed\"}], \"verdict\": \"fail\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.266922625, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  },
+  {
+    "task": "shortuuid-length",
+    "state": "fault",
+    "engine": "atheris",
+    "report": {
+      "returncode": 0,
+      "timed_out": false,
+      "stdout": "{\"admitted_calls\": 16, \"calls\": 16, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 11, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 2, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 16, \"failure\": {\"actual\": {\"value\": 1}, \"admission\": \"in_domain\", \"args\": [1], \"confidence\": \"contract_backed\", \"expected\": {\"value\": 2}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"encoded_length\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"reason\": \"SystemExit: -1\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 16, \"evaluated_oracles\": 16, \"path\": \"encoded_length\", \"verdict\": \"failed\"}], \"verdict\": \"inconclusive\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.319278083, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n",
+      "stderr": "",
+      "wall_seconds": 0.358201207999997,
+      "verdict": "inconclusive",
+      "report": {
+        "admitted_calls": 16,
+        "calls": 16,
+        "confidence": "contract_backed",
+        "engine": {
+          "instrumented_target_functions": 11,
+          "interpreter": "/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3",
+          "native_units": 2,
+          "python_version": "3.9.6",
+          "requested": "atheris",
+          "search_started": true,
+          "target_instrumentation": "atheris.instrument_imports+instrument_func_owned_tree",
+          "version": "2.3.0"
+        },
+        "evaluated_oracles": 16,
+        "failure": {
+          "actual": {
+            "value": 1
+          },
+          "admission": "in_domain",
+          "args": [
+            1
+          ],
+          "confidence": "contract_backed",
+          "expected": {
+            "value": 2
+          },
+          "minimized": true,
+          "minimizer": "domain_preserving_local_reduction",
+          "oracle": "differential",
+          "path": "encoded_length"
+        },
+        "lifecycle": "fresh_module_per_case; explicit constructors create fresh instances per invocation",
+        "max_calls": 256,
+        "oracle": "reviewed_explicit",
+        "reason": "SystemExit: -1",
+        "rejected_calls": 0,
+        "schema_version": 1,
+        "seed": 20261019,
+        "surfaces": [
+          {
+            "calls": 16,
+            "evaluated_oracles": 16,
+            "path": "encoded_length",
+            "verdict": "failed"
+          }
+        ],
+        "verdict": "inconclusive",
+        "experiment_adapter": {
+          "product_cli": false,
+          "runtime_sha256": "b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682",
+          "subprocess_wall_seconds": 0.319278083,
+          "disposable_reference_unchanged": true,
+          "original_reference_unchanged": true
+        }
+      },
+      "feedback": "{\"admitted_calls\": 16, \"calls\": 16, \"confidence\": \"contract_backed\", \"engine\": {\"instrumented_target_functions\": 11, \"interpreter\": \"/private/tmp/cj-baseconv-eval-20261019/venv39/bin/python3\", \"native_units\": 2, \"python_version\": \"3.9.6\", \"requested\": \"atheris\", \"search_started\": true, \"target_instrumentation\": \"atheris.instrument_imports+instrument_func_owned_tree\", \"version\": \"2.3.0\"}, \"evaluated_oracles\": 16, \"failure\": {\"actual\": {\"value\": 1}, \"admission\": \"in_domain\", \"args\": [1], \"confidence\": \"contract_backed\", \"expected\": {\"value\": 2}, \"minimized\": true, \"minimizer\": \"domain_preserving_local_reduction\", \"oracle\": \"differential\", \"path\": \"encoded_length\"}, \"lifecycle\": \"fresh_module_per_case; explicit constructors create fresh instances per invocation\", \"max_calls\": 256, \"oracle\": \"reviewed_explicit\", \"reason\": \"SystemExit: -1\", \"rejected_calls\": 0, \"schema_version\": 1, \"seed\": 20261019, \"surfaces\": [{\"calls\": 16, \"evaluated_oracles\": 16, \"path\": \"encoded_length\", \"verdict\": \"failed\"}], \"verdict\": \"inconclusive\", \"experiment_adapter\": {\"product_cli\": false, \"runtime_sha256\": \"b757d1e03858f85ec1d785aff6de1f2e06e4735702c196626aa8b64c655f9682\", \"subprocess_wall_seconds\": 0.319278083, \"disposable_reference_unchanged\": true, \"original_reference_unchanged\": true}}\n"
+    }
+  }
+]

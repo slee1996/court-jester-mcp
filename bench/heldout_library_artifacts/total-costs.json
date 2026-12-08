@@ -1,0 +1,38 @@
+{
+  "final_comparison_provider_calls": 36,
+  "final_comparison_tokens": {
+    "input_tokens": 611532,
+    "cached_input_tokens": 351232,
+    "output_tokens": 58439
+  },
+  "final_comparison_agent_seconds": 1178.342208374,
+  "final_comparison_feedback_seconds": 171.17654008399998,
+  "final_private_scoring_seconds": 0.12367312699996091,
+  "matched_all_cells": true,
+  "max_cell_agent_plus_feedback_seconds": 141.699409959,
+  "final_assisted_invocation_elapsed_seconds_including_controls_supplement_and_aggregation": 343.41,
+  "baseline_invocation_elapsed_seconds": 122.74,
+  "pilot_provider_calls": 36,
+  "pilot_input_tokens": 638464,
+  "pilot_cached_input_tokens": 379904,
+  "pilot_output_tokens": 63873,
+  "all_repair_provider_calls_including_pilots": 72,
+  "all_repair_input_tokens_including_pilots": 1249996,
+  "all_repair_cached_input_tokens_including_pilots": 731136,
+  "all_repair_output_tokens_including_pilots": 122312,
+  "successful_handshake_tokens_additional": {
+    "input_tokens": 13501,
+    "cached_input_tokens": 6912,
+    "output_tokens": 5
+  },
+  "failed_provider_probe_dollar_or_token_billing": "Unavailable; not assumed zero",
+  "elapsed_since_original_freeze_at_measurement_seconds": 3473.713397026062,
+  "manual_pre_freeze_authoring_seconds": "Not stopwatch measured",
+  "engine_unavailable_final_cells": 0,
+  "clean_false_gates": 0,
+  "clean_passes": 7,
+  "clean_inconclusive_timeouts": 2,
+  "repair_feedback_inconclusive": 4,
+  "native_incremental_findings_against_both_controls": 0,
+  "budget_note": "Matched attempts and common wall-stage ceilings, not matched actual token spend. Requested output cap was ignored by real CLI."
+}

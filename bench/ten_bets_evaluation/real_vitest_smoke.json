@@ -1,0 +1,43 @@
+{
+  "argv": [
+    "/Users/spencerlee/court-jester-mcp/target/release/court-jester",
+    "verify",
+    "--file",
+    "src/number.ts",
+    "--language",
+    "typescript",
+    "--project-dir",
+    ".",
+    "--test-file",
+    "tests/number.test.ts",
+    "--test-runner",
+    "auto",
+    "--tests-only",
+    "--timeout-seconds",
+    "30",
+    "--memory-mb",
+    "2048",
+    "--summary",
+    "repair-json"
+  ],
+  "wall_seconds": 1.5939481668174267,
+  "exit_code": 0,
+  "stdout": "{\n  \"schema_version\": 3,\n  \"behavioral_checking\": {\n    \"affected_surfaces\": [],\n    \"blocked\": 0,\n    \"checked\": 1,\n    \"guidance\": \"Checking credit is limited to the attributed callable surfaces.\",\n    \"message\": \"1 callable surfaces behaviorally checked; 0 reached-only, 0 skipped, 0 module-load blocked, 0 with no inputs reached. Checking credit is limited to the attributed callable surfaces.\",\n    \"no_inputs_reached\": 0,\n    \"reached_only\": 0,\n    \"reason\": \"attributed_behavioral_checks\",\n    \"recommended_action\": \"none\",\n    \"skipped\": 0,\n    \"status\": \"checked\"\n  },\n  \"tool\": {\n    \"name\": \"court-jester\",\n    \"version\": \"0.2.17\"\n  },\n  \"candidate\": {\n    \"content_sha256\": \"c89cd08bddabf29ae302d452e2e28884281630e62a862ad1ba202b1e31269ea9\",\n    \"source_file\": \"src/number.ts\"\n  },\n  \"meta\": {\n    \"source_file\": \"src/number.ts\",\n    \"language\": \"typescript\",\n    \"timestamp\": \"2026-10-20T06:12:58Z\",\n    \"duration_ms\": 1352\n  },\n  \"verdict\": \"pass\",\n  \"strength\": \"authoritative_tests\",\n  \"summary\": {\n    \"functions_analyzed\": 1,\n    \"functions_fuzzed\": 1,\n    \"functions_skipped\": 0,\n    \"functions_blocked_module_load\": 0,\n    \"fuzz_pass\": 0,\n    \"fuzz_no_inputs_reached\": 0,\n    \"findings\": {\n      \"total\": 0,\n      \"occurrences\": 0,\n      \"gating\": 0,\n      \"advisory\": 0,\n      \"suppressed\": 0\n    },\n    \"suppressed_complexity_violations\": 0,\n    \"suppressed_portability_warnings\": 0,\n    \"lint_issues\": 0,\n    \"lint_runner_failures\": 0,\n    \"complexity_violations\": 0,\n    \"coverage\": {\n      \"required\": 1,\n      \"behaviorally_checked\": 1,\n      \"reached_only\": 0,\n      \"no_inputs_reached\": 0,\n      \"skipped\": 0,\n      \"blocked\": 0\n    },\n    \"diagnostics\": {\n      \"total\": 0,\n      \"gating\": 0,\n      \"blocking\": 0,\n      \"advisory\": 0\n    }\n  },\n  \"recommended_action\": \"none\",\n  \"findings\": [],\n  \"coverage\": {\n    \"required\": 1,\n    \"behaviorally_checked\": 1,\n    \"reached_only\": 0,\n    \"no_inputs_reached\": 0,\n    \"skipped\": 0,\n    \"blocked\": 0\n  },\n  \"diagnostics\": []\n}\n",
+  "stderr": "",
+  "original_file_count": 931,
+  "original_unchanged": true,
+  "changed_files": [],
+  "vitest_version": "3.2.4",
+  "typescript_version": "5.8.3",
+  "fixture_files": {
+    "package.json": "{\"name\":\"cj-real-vitest-smoke\",\"private\":true,\"type\":\"module\",\"devDependencies\":{\"vitest\":\"3.2.4\",\"typescript\":\"5.8.3\"}}\n",
+    "src/number.ts": "export function double(value: number): number {\n    return value * 2;\n}\n",
+    "tests/number.test.ts": "import {test, expect} from 'vitest';\nimport {spawnSync} from 'node:child_process';\nimport {connect} from 'node:net';\nimport {double} from '../src/number';\n\ntest('public arithmetic API', () => {\n    expect(double(0)).toBe(0);\n    expect(double(-3)).toBe(-6);\n    expect(double(3.5)).toBe(7);\n});\ntest('user test cannot spawn outside the managed worker', () => {\n    expect(() => spawnSync(process.execPath, ['-e', 'process.exit(0)'])).toThrow('court-jester process spawn denied');\n});\ntest('user test cannot open a network socket', () => {\n    expect(() => connect({host: '127.0.0.1', port: 9})).toThrow('court-jester network access denied');\n});\n"
+  },
+  "package_lock_sha256": "6626379bded8613b01772244520b7c0d8e637cfc98f1be43c12ab26ede4a37cb",
+  "original_tree_sha256_before": "8ee40904fe63e842dae0c6338fbce600960f1a846f8bf779bc6dab32324fe518",
+  "original_tree_sha256_after": "8ee40904fe63e842dae0c6338fbce600960f1a846f8bf779bc6dab32324fe518",
+  "binary_sha256": "12a0127f6f9b0bdb9b97ca865a5d37c80dfc6afdbc208f45ace8113ffc252d64",
+  "node_version": "v23.3.0",
+  "package_lock_file": "vitest-package-lock.json"
+}

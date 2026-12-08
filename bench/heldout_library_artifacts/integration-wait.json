@@ -1,0 +1,7 @@
+{
+  "event_wait_seconds": [90.51, 1878.89],
+  "observed_wait_seconds_total": 1969.4,
+  "method": "macOS kqueue directory event waiting for the parent-provided final smoke-passed binary, not process/filesystem polling",
+  "interpretation": "Observed integration wait, excluded from pure provider/search execution tables but included when interpreting campaign setup and end-to-end elapsed time. Parent product fixes and smokes were being performed during this interval; no worker repository build/tests/lint/format ran.",
+  "limitation": "These observed waits do not stopwatch-measure all manual task authoring or every prerequisite activity before the freeze. Final aggregation separately records elapsed wall time since the original immutable task freeze."
+}

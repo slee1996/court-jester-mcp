@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "suite": "jev-fuzz-comparison-compat-v1",
+  "source_manifest": "fuzz_effectiveness_cases.json",
+  "cases": [
+    {"id": "python-predicate-seed-crash", "family": "predicate"},
+    {"id": "typescript-predicate-seed-crash", "family": "predicate"},
+    {"id": "python-stateful-second-step-crash", "family": "stateful"},
+    {"id": "typescript-stateful-second-step-crash", "family": "stateful"},
+    {"id": "python-declared-involution-violation", "family": "metamorphic"},
+    {"id": "python-differential-regression", "family": "differential"},
+    {"id": "python-llm-plateau-escape", "family": "plateau-compatibility"},
+    {"id": "python-clean-specificity-control", "family": "clean-control"},
+    {"id": "typescript-clean-specificity-control", "family": "clean-control"},
+    {"id": "python-admitted-runtime-bug", "family": "closed-domain"},
+    {"id": "python-admitted-runtime-control", "family": "closed-domain"},
+    {"id": "typescript-admitted-runtime-bug", "family": "closed-domain"},
+    {"id": "typescript-admitted-runtime-control", "family": "closed-domain"}
+  ]
+}

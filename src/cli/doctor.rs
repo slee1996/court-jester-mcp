@@ -34,10 +34,10 @@ fn runtime_probe(
     use court_jester::types::*;
     match mode {
         SourceMode::Python => (HarnessRuntime::Python,
-            "import json, sys\nprint('__COURT_JESTER_DOCTOR__' + json.dumps({'version': '.'.join(map(str, sys.version_info[:3])), 'executable': sys.executable}))", "py"),
+            "import json, sys, platform\nprint('__COURT_JESTER_DOCTOR__' + json.dumps({'version': '.'.join(map(str, sys.version_info[:3])), 'executable': sys.executable, 'prefix': sys.prefix, 'base_prefix': sys.base_prefix, 'architecture': platform.machine(), 'platform': sys.platform}))", "py"),
         SourceMode::TypeScript | SourceMode::Tsx => (
             if mode == SourceMode::Tsx { HarnessRuntime::TsxScript } else { HarnessRuntime::NodeScript },
-            "const evidence: {version: string, executable: string} = {version: process.versions.node, executable: process.execPath}; console.log('__COURT_JESTER_DOCTOR__' + JSON.stringify(evidence));",
+            "const evidence = {version: process.versions.node, executable: process.execPath, architecture: process.arch, platform: process.platform, cwd: process.cwd()}; console.log('__COURT_JESTER_DOCTOR__' + JSON.stringify(evidence));",
             if mode == SourceMode::Tsx { "tsx" } else { "ts" }),
     }
 }
@@ -78,7 +78,7 @@ fn runtime_evidence(
         && executable.is_some_and(|value| !value.trim().is_empty());
     (
         passed,
-        serde_json::json!({"version": version, "executable": executable}),
+        evidence.unwrap_or_else(|| serde_json::json!({"version": null, "executable": null})),
     )
 }
 
@@ -122,12 +122,80 @@ async fn local_runtime_check(
     let (passed, evidence) = runtime_evidence(language, &result);
     doctor_check("runtime", Some(language), if passed { StageStatus::Passed } else { StageStatus::Failed },
         serde_json::json!({"version": evidence["version"], "executable": evidence["executable"],
-            "workspace_root": context.workspace_root, "target_package_root": context.target_package_root,
-            "source_mode": context.target_source.mode, "execution": result}),
+            "environment": evidence, "workspace_root": context.workspace_root, "target_package_root": context.target_package_root,
+            "dependency_roots": context.dependency_roots, "source_mode": context.target_source.mode,
+            "probe_kind": "runtime_smoke", "target_imports_checked": false, "entrypoint_checked": false,
+            "coverage_checked": false, "execution": result}),
         (!passed).then(|| match language {
             Language::Python => "Project Python smoke failed; repair the selected virtualenv/runtime (Python 3 required). Target imports were not checked.".into(),
             Language::TypeScript => "Project TypeScript smoke failed; install Node.js >=24 and, for TSX, the project tsx runner. Target imports were not checked.".into(),
         }))
+}
+
+fn selected_capabilities(language: Language) -> &'static [tools::readiness::Capability] {
+    use tools::readiness::Capability;
+    match language {
+        Language::Python => &[
+            Capability::Ruff,
+            Capability::Hypothesis,
+            Capability::Atheris,
+        ],
+        Language::TypeScript => &[Capability::Biome, Capability::Jazzer],
+    }
+}
+
+fn skipped_capability_checks(
+    args: &CliArgs,
+    language: Language,
+    reason: &str,
+) -> Vec<court_jester::types::DoctorCheck> {
+    use tools::readiness::Capability;
+    selected_capabilities(language).iter().map(|capability| {
+        doctor_check(
+            if matches!(capability, Capability::Ruff | Capability::Biome) { "linter" } else { capability.name() },
+            Some(language), StageStatus::Skipped,
+            serde_json::json!({"capability": capability.name(), "available": null,
+                "required": args.required_capabilities.iter().any(|name| name == capability.name()),
+                "executed": false, "unsupported_reason": {"kind": "environment_unreachable", "cause": reason},
+                "target_imports_checked": false, "coverage_checked": false}),
+            Some(reason.into()),
+        )
+    }).collect()
+}
+
+async fn capability_checks(
+    args: &CliArgs,
+    language: Language,
+    context: &court_jester::types::ExecutionContext,
+    image: Option<&str>,
+) -> Vec<court_jester::types::DoctorCheck> {
+    use tools::readiness::{probe_capability, Capability, ProbeOptions};
+    let capabilities = selected_capabilities(language);
+    let mut checks = Vec::new();
+    for capability in capabilities {
+        let required = args
+            .required_capabilities
+            .iter()
+            .any(|name| name == capability.name());
+        let mut check = probe_capability(
+            context,
+            *capability,
+            ProbeOptions {
+                timeout_seconds: args.timeout_seconds.unwrap_or(10.0),
+                memory_mb: args.memory_mb.unwrap_or(256),
+                runtime_profile: args.runtime_profile,
+                docker_image: image,
+                required,
+            },
+        )
+        .await;
+        if matches!(capability, Capability::Ruff | Capability::Biome) {
+            check.detail["capability"] = capability.name().into();
+            check.name = "linter".into();
+        }
+        checks.push(check);
+    }
+    checks
 }
 
 pub(super) async fn run_doctor(
@@ -160,6 +228,13 @@ pub(super) async fn run_doctor(
             ))
         }
     };
+    for name in &args.required_capabilities {
+        let capability = tools::readiness::Capability::parse(name)
+            .ok_or_else(|| format!("Unknown required capability '{name}'; choose hypothesis, atheris, jazzer, ruff, or biome"))?;
+        if !selected.contains(&capability.language()) {
+            return Err(format!("Required capability '{name}' does not match the selected doctor language; select --language all or its language"));
+        }
+    }
     let mut checks = Vec::new();
     if args.file.is_some() || args.project_dir.is_some() {
         let invocation = std::env::current_dir().map_err(|error| error.to_string())?;
@@ -240,35 +315,7 @@ pub(super) async fn run_doctor(
                 })
                 .map_err(|error| error.to_string())?;
             checks.push(local_runtime_check(args, *language, &context).await);
-            let project = explicit_project
-                .as_deref()
-                .unwrap_or(&context.workspace_root);
-            let program = tools::lint::resolve_linter(language, project.to_str());
-            let version = match program.as_deref() {
-                Some(program) => {
-                    tools::lint::probe_linter_version(
-                        program,
-                        &context.target_package_root,
-                        args.timeout_seconds.unwrap_or(10.0),
-                    )
-                    .await
-                }
-                None => Err(format!(
-                    "optional {:?} linter is unavailable; install it in the project environment",
-                    language
-                )),
-            };
-            checks.push(doctor_check(
-                "linter",
-                Some(*language),
-                if version.is_ok() {
-                    StageStatus::Passed
-                } else {
-                    StageStatus::Advisory
-                },
-                serde_json::json!({"program": program, "version": version.as_ref().ok()}),
-                version.err(),
-            ));
+            checks.extend(capability_checks(args, *language, &context, None).await);
         }
     } else {
         match tools::sandbox::docker_daemon_ready_with_limits(
@@ -299,6 +346,7 @@ pub(super) async fn run_doctor(
             if !daemon_ready {
                 checks.push(doctor_check("runtime_smoke", Some(*language), StageStatus::Skipped,
                     serde_json::json!({"executed": false}), Some("Docker daemon readiness failed; dependent image/runtime checks were not run".into())));
+                checks.extend(skipped_capability_checks(args, *language, "Docker daemon unavailable; engine installation and startup could not be checked"));
                 continue;
             }
             let image = match language {
@@ -344,6 +392,7 @@ pub(super) async fn run_doctor(
                     serde_json::json!({"executed": false}),
                     Some("Selected image readiness failed; runtime smoke was not run".into()),
                 ));
+                checks.extend(skipped_capability_checks(args, *language, "Selected Docker image unavailable; engine installation and startup could not be checked"));
                 continue;
             }
             let project = tools::sandbox::runtime_tempdir(RuntimeProfile::Isolated)
@@ -405,9 +454,11 @@ pub(super) async fn run_doctor(
             let (passed, evidence) = runtime_evidence(*language, &result);
             checks.push(doctor_check("runtime_smoke", Some(*language), if passed { StageStatus::Passed } else { StageStatus::Failed },
                 serde_json::json!({"image": image, "version": evidence["version"], "executable": evidence["executable"],
-                    "stdout": result.stdout, "stderr": result.stderr, "execution": result,
-                    "network": "none", "read_only": true, "memory_mb": args.memory_mb.unwrap_or(128)}),
+                    "environment": evidence, "stdout": result.stdout, "stderr": result.stderr, "execution": result,
+                    "probe_kind": "runtime_smoke", "target_imports_checked": false, "entrypoint_checked": false,
+                    "coverage_checked": false, "network": "none", "read_only": true, "memory_mb": args.memory_mb.unwrap_or(128)}),
                 (!passed).then(|| "Isolated runtime probe requires successful execution and one structured version/executable record (Python 3 or Node.js >=24); repair the selected image/runtime and rerun doctor".into())));
+            checks.extend(capability_checks(args, *language, &context, Some(image)).await);
         }
     }
     let isolated_readiness_failed = args.runtime_profile == RuntimeProfile::Isolated

@@ -10,8 +10,8 @@ use crate::types::{
     ContextRequest, DifferentialRepro, EmbeddedSource, ExecutionResult, FindingSeverity,
     HarnessArg, Language, NetworkPolicy, OracleKind, PersistedReport, ProcessTermination,
     ProcessTerminationKind, RepairSummary, ReplayOutcome, ReplayReport, ReproLaunchContext,
-    RuntimeProfile, SandboxOptions, StageStatus, VerificationFinding, VerificationStage,
-    VerificationVerdict, REPORT_SCHEMA_VERSION,
+    RuntimeProfile, SandboxOptions, StageStatus, ToolProvenance, VerificationFinding,
+    VerificationStage, VerificationVerdict, REPORT_SCHEMA_VERSION,
 };
 use std::path::{Path, PathBuf};
 
@@ -296,6 +296,22 @@ pub async fn replay_report_with_options(
     .await
 }
 
+fn replay_record(
+    finding_id: String,
+    outcome: ReplayOutcome,
+    check_passed: Option<bool>,
+    execution: ExecutionResult,
+) -> ReplayReport {
+    ReplayReport {
+        schema_version: REPORT_SCHEMA_VERSION,
+        tool: ToolProvenance::current(),
+        finding_id,
+        outcome,
+        check_passed,
+        execution,
+    }
+}
+
 /// Explicit live-candidate differential replay; the baseline remains embedded.
 /// Omitting the candidate directory preserves historical snapshot replay.
 #[allow(clippy::too_many_arguments)]
@@ -361,13 +377,12 @@ pub async fn replay_report_with_candidate_options(
                 }
             })
         {
-            return Ok(ReplayReport {
-                check_passed: None,
-                schema_version: REPORT_SCHEMA_VERSION,
-                finding_id: finding.id,
-                outcome: ReplayOutcome::Inconclusive,
-                execution: err_execution_result(&reason),
-            });
+            return Ok(replay_record(
+                finding.id,
+                ReplayOutcome::Inconclusive,
+                None,
+                err_execution_result(&reason),
+            ));
         }
         let (base_root, base_source, base_entry) = match materialize_embedded_tree(
             &differential.base_files,
@@ -376,13 +391,12 @@ pub async fn replay_report_with_candidate_options(
         ) {
             Ok(materialized) => materialized,
             Err(reason) => {
-                return Ok(ReplayReport {
-                    check_passed: None,
-                    schema_version: REPORT_SCHEMA_VERSION,
-                    finding_id: finding.id,
-                    outcome: ReplayOutcome::Inconclusive,
-                    execution: err_execution_result(&reason),
-                })
+                return Ok(replay_record(
+                    finding.id,
+                    ReplayOutcome::Inconclusive,
+                    None,
+                    err_execution_result(&reason),
+                ))
             }
         };
         let candidate_tree = if let Some(project) = candidate_project_dir {
@@ -403,23 +417,21 @@ pub async fn replay_report_with_candidate_options(
             match candidate_tree {
                 Ok(materialized) => materialized,
                 Err(reason) => {
-                    return Ok(ReplayReport {
-                        check_passed: None,
-                        schema_version: REPORT_SCHEMA_VERSION,
-                        finding_id: finding.id,
-                        outcome: ReplayOutcome::Inconclusive,
-                        execution: err_execution_result(&reason),
-                    })
+                    return Ok(replay_record(
+                        finding.id,
+                        ReplayOutcome::Inconclusive,
+                        None,
+                        err_execution_result(&reason),
+                    ))
                 }
             };
         let Some(symbol) = finding.repro.function.as_deref() else {
-            return Ok(ReplayReport {
-                check_passed: None,
-                schema_version: REPORT_SCHEMA_VERSION,
-                finding_id: finding.id,
-                outcome: ReplayOutcome::Inconclusive,
-                execution: err_execution_result("differential repro has no function symbol"),
-            });
+            return Ok(replay_record(
+                finding.id,
+                ReplayOutcome::Inconclusive,
+                None,
+                err_execution_result("differential repro has no function symbol"),
+            ));
         };
         let base_context = match crate::resolve_execution_context(ContextRequest {
             invocation_dir: base_root.path(),
@@ -431,15 +443,14 @@ pub async fn replay_report_with_candidate_options(
         }) {
             Ok(context) => context,
             Err(error) => {
-                return Ok(ReplayReport {
-                    check_passed: None,
-                    schema_version: REPORT_SCHEMA_VERSION,
-                    finding_id: finding.id,
-                    outcome: ReplayOutcome::Inconclusive,
-                    execution: err_execution_result(&format!(
+                return Ok(replay_record(
+                    finding.id,
+                    ReplayOutcome::Inconclusive,
+                    None,
+                    err_execution_result(&format!(
                         "differential replay base context unavailable: {error}"
                     )),
-                })
+                ))
             }
         };
         let candidate_context = match crate::resolve_execution_context(ContextRequest {
@@ -452,15 +463,14 @@ pub async fn replay_report_with_candidate_options(
         }) {
             Ok(context) => context,
             Err(error) => {
-                return Ok(ReplayReport {
-                    check_passed: None,
-                    schema_version: REPORT_SCHEMA_VERSION,
-                    finding_id: finding.id,
-                    outcome: ReplayOutcome::Inconclusive,
-                    execution: err_execution_result(&format!(
+                return Ok(replay_record(
+                    finding.id,
+                    ReplayOutcome::Inconclusive,
+                    None,
+                    err_execution_result(&format!(
                         "differential replay candidate context unavailable: {error}"
                     )),
-                })
+                ))
             }
         };
         let base_analysis =
@@ -477,39 +487,36 @@ pub async fn replay_report_with_candidate_options(
             .find(|function| function.name == symbol);
         let (Some(base_function), Some(candidate_function)) = (base_function, candidate_function)
         else {
-            return Ok(ReplayReport {
-                check_passed: None,
-                schema_version: REPORT_SCHEMA_VERSION,
-                finding_id: finding.id,
-                outcome: ReplayOutcome::Inconclusive,
-                execution: err_execution_result(
+            return Ok(replay_record(
+                finding.id,
+                ReplayOutcome::Inconclusive,
+                None,
+                err_execution_result(
                     "differential replay surface is absent from the selected source tree",
                 ),
-            });
+            ));
         };
         if !compatible_surface(candidate_function, base_function) {
-            return Ok(ReplayReport {
-                check_passed: None,
-                schema_version: REPORT_SCHEMA_VERSION,
-                finding_id: finding.id,
-                outcome: ReplayOutcome::Inconclusive,
-                execution: err_execution_result("differential surface signatures are incompatible"),
-            });
+            return Ok(replay_record(
+                finding.id,
+                ReplayOutcome::Inconclusive,
+                None,
+                err_execution_result("differential surface signatures are incompatible"),
+            ));
         }
         let Some(differential_case) = differential_case_from_arguments(
             candidate_function,
             &finding.repro.arguments,
             &language,
         ) else {
-            return Ok(ReplayReport {
-                check_passed: None,
-                schema_version: REPORT_SCHEMA_VERSION,
-                finding_id: finding.id,
-                outcome: ReplayOutcome::Inconclusive,
-                execution: err_execution_result(
+            return Ok(replay_record(
+                finding.id,
+                ReplayOutcome::Inconclusive,
+                None,
+                err_execution_result(
                     "differential replay arguments do not match the stored surface bindings",
                 ),
-            });
+            ));
         };
         let base_probe =
             differential_probe(&base_source, base_function, &differential_case, &language);
@@ -551,44 +558,39 @@ pub async fn replay_report_with_candidate_options(
         let base_snapshot = match differential_snapshot(&base_execution) {
             Ok(snapshot) => snapshot,
             Err(reason) => {
-                return Ok(ReplayReport {
-                    check_passed: None,
-                    schema_version: REPORT_SCHEMA_VERSION,
-                    finding_id: finding.id,
-                    outcome: ReplayOutcome::Inconclusive,
-                    execution: err_execution_result(&format!(
+                return Ok(replay_record(
+                    finding.id,
+                    ReplayOutcome::Inconclusive,
+                    None,
+                    err_execution_result(&format!(
                         "differential replay baseline snapshot unsupported: {reason}"
                     )),
-                })
+                ))
             }
         };
         let candidate_snapshot = match differential_snapshot(&candidate_execution) {
             Ok(snapshot) => snapshot,
             Err(reason) => {
-                return Ok(ReplayReport {
-                    check_passed: None,
-                    schema_version: REPORT_SCHEMA_VERSION,
-                    finding_id: finding.id,
-                    outcome: ReplayOutcome::Inconclusive,
-                    execution: err_execution_result(&format!(
+                return Ok(replay_record(
+                    finding.id,
+                    ReplayOutcome::Inconclusive,
+                    None,
+                    err_execution_result(&format!(
                         "differential replay candidate snapshot unsupported: {reason}"
                     )),
-                })
+                ))
             }
         };
         if differential_binding_failure(&base_snapshot, &language)
             || differential_binding_failure(&candidate_snapshot, &language)
             || (base_snapshot == candidate_snapshot && base_snapshot.exception_type.is_some())
         {
-            return Ok(ReplayReport {
-                check_passed: None,
-                schema_version: REPORT_SCHEMA_VERSION,
-                finding_id: finding.id,
-                outcome: ReplayOutcome::Inconclusive,
-                execution: err_execution_result(
-                    "differential replay case is an invalid generated invocation",
-                ),
-            });
+            return Ok(replay_record(
+                finding.id,
+                ReplayOutcome::Inconclusive,
+                None,
+                err_execution_result("differential replay case is an invalid generated invocation"),
+            ));
         }
         let reproduced = base_snapshot != candidate_snapshot;
         let classify = |analysis: &crate::types::AnalysisResult,
@@ -660,40 +662,37 @@ pub async fn replay_report_with_candidate_options(
             }),
             diagnostics: vec![],
         };
-        return Ok(ReplayReport {
-            check_passed,
-            schema_version: REPORT_SCHEMA_VERSION,
-            finding_id: finding.id,
-            outcome: if reproduced {
+        return Ok(replay_record(
+            finding.id,
+            if reproduced {
                 ReplayOutcome::Reproduced
             } else {
                 ReplayOutcome::NotReproduced
             },
+            check_passed,
             execution,
-        });
+        ));
     }
 
     let mut source_file_owned = None;
     let mut source = String::new();
     if let Some(path) = report.meta.source_file.as_deref() {
-        let source_path =
-            if let Some(root) = dependency_project_dir.filter(|_| !Path::new(path).is_absolute()) {
-                Path::new(root).join(path)
-            } else if Path::new(path).is_file() {
-                PathBuf::from(path)
-            } else if let Some(root) = dependency_project_dir {
-                Path::new(root).join(path)
-            } else {
-                return Ok(ReplayReport {
-                    check_passed: None,
-                    schema_version: REPORT_SCHEMA_VERSION,
-                    finding_id: finding.id,
-                    outcome: ReplayOutcome::Inconclusive,
-                    execution: err_execution_result(
-                        "relative replay source requires --dependency-project-dir",
-                    ),
-                });
-            };
+        let source_path = if let Some(root) =
+            dependency_project_dir.filter(|_| !Path::new(path).is_absolute())
+        {
+            Path::new(root).join(path)
+        } else if Path::new(path).is_file() {
+            PathBuf::from(path)
+        } else if let Some(root) = dependency_project_dir {
+            Path::new(root).join(path)
+        } else {
+            return Ok(replay_record(
+                finding.id,
+                ReplayOutcome::Inconclusive,
+                None,
+                err_execution_result("relative replay source requires --dependency-project-dir"),
+            ));
+        };
         source = std::fs::read_to_string(&source_path)
             .map_err(|error| format!("source context unavailable for replay: {error}"))?;
         source_file_owned = Some(source_path.to_string_lossy().to_string());
@@ -714,10 +713,16 @@ pub async fn replay_report_with_candidate_options(
     let source_file = source_file_owned.as_deref();
     let project_dir_owned = dependency_project_dir.map(ToOwned::to_owned).or_else(|| {
         source_file.and_then(|path| {
-            Path::new(path)
-                .parent()
-                .and_then(|parent| parent.to_str())
-                .map(ToOwned::to_owned)
+            let mut dir = Path::new(path).parent()?;
+            if matches!(language, Language::Python) {
+                while dir.join("__init__.py").is_file() {
+                    let Some(parent) = dir.parent().filter(|parent| *parent != dir) else {
+                        break;
+                    };
+                    dir = parent;
+                }
+            }
+            dir.to_str().map(ToOwned::to_owned)
         })
     });
     let project_dir = project_dir_owned.as_deref();
@@ -819,11 +824,5 @@ pub async fn replay_report_with_candidate_options(
         }
         Err(_) => ReplayOutcome::Inconclusive,
     };
-    Ok(ReplayReport {
-        check_passed,
-        schema_version: REPORT_SCHEMA_VERSION,
-        finding_id: finding.id,
-        outcome,
-        execution,
-    })
+    Ok(replay_record(finding.id, outcome, check_passed, execution))
 }

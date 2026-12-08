@@ -1,0 +1,248 @@
+{
+  "freeze_sha256": "312313ee003bff9edda6b2acc323aecf37f7faef03ce7ddcab56bc966d53f39d",
+  "runner_matches_original_frozen_source": true,
+  "source_archives_match_frozen_pins": {
+    "inflection-acronym": true,
+    "roman-subtractive": true,
+    "shortuuid-length": true
+  },
+  "final_analysis_complete": true,
+  "final_cells": 18,
+  "final_provider_calls": 36,
+  "private_reference_integrity_after_replay": {
+    "after_final_controls_and_replays": true,
+    "freeze_sha256": "312313ee003bff9edda6b2acc323aecf37f7faef03ce7ddcab56bc966d53f39d",
+    "references": {
+      "inflection-acronym": {
+        "matches_frozen_files": true,
+        "frozen_file_count": 17
+      },
+      "roman-subtractive": {
+        "matches_frozen_files": true,
+        "frozen_file_count": 18
+      },
+      "shortuuid-length": {
+        "matches_frozen_files": true,
+        "frozen_file_count": 10
+      }
+    }
+  },
+  "files": {
+    "bench/heldout_library_artifacts/baseline-analysis.json": {
+      "sha256": "26f8dbfe0494d56e7ec96824ccb7c7d833a4fa19e7e44a87000e07f472432e53",
+      "bytes": 3998
+    },
+    "bench/heldout_library_artifacts/binary-provenance.json": {
+      "sha256": "c62d1d18b580e8970fffa1122d7165ca1c80cab2b4e9c0d3d707f1c8e7c42de6",
+      "bytes": 1006
+    },
+    "bench/heldout_library_artifacts/branch-protocol.json": {
+      "sha256": "f78326c4077930099b15bdebd481c2015669d2aa5052ff1c6820a5d1a957eea9",
+      "bytes": 804
+    },
+    "bench/heldout_library_artifacts/downloads/inflection-0.5.1.tar.gz": {
+      "sha256": "1a29730d366e996aaacffb2f1f1cb9593dc38e2ddd30c91250c6dde09ea9b417",
+      "bytes": 15091
+    },
+    "bench/heldout_library_artifacts/downloads/roman-4.2.tar.gz": {
+      "sha256": "05f335a1b2b0824f827ed42fff84b35909aab9013799145ed4508bdd4fa3b385",
+      "bytes": 7339
+    },
+    "bench/heldout_library_artifacts/downloads/shortuuid-1.0.13.tar.gz": {
+      "sha256": "3bb9cf07f606260584b1df46399c0b87dd84773e7b25912b7e391e30797c5e72",
+      "bytes": 9662
+    },
+    "bench/heldout_library_artifacts/environment.json": {
+      "sha256": "753d758046412eb54fb046ae21599ea3ddef90099480a9da0e0e15ea77fa9357",
+      "bytes": 157
+    },
+    "bench/heldout_library_artifacts/final-analysis.json": {
+      "sha256": "c6dee8b8f915f39b7eafecc319e28cc95f3ed46cf62b1afe5490a37ea519d1de",
+      "bytes": 193066
+    },
+    "bench/heldout_library_artifacts/final-cli-evidence.tar.gz": {
+      "sha256": "8eab8a2930cfcc55400a198fbf6fb221c2e5e94c453b6bab9c476275f77cf472",
+      "bytes": 187878
+    },
+    "bench/heldout_library_artifacts/final-cohort-protocol.json": {
+      "sha256": "c1fe6eb422d4ca90a4217b2e9b756299b831bade61a254cda17be76c74f62f4f",
+      "bytes": 1202
+    },
+    "bench/heldout_library_artifacts/final-measurements.json": {
+      "sha256": "8f3a7c419fc6e672a053f5b3e79ca22373319c2f22e305e812a8eb4723b8f1d8",
+      "bytes": 20745
+    },
+    "bench/heldout_library_artifacts/freeze.json": {
+      "sha256": "312313ee003bff9edda6b2acc323aecf37f7faef03ce7ddcab56bc966d53f39d",
+      "bytes": 519590
+    },
+    "bench/heldout_library_artifacts/freeze.sha256": {
+      "sha256": "a278b4c1d68b960c249a4957fc8d9b8aeca81f02ec07bbac13dab8c4cdb4ee3e",
+      "bytes": 65
+    },
+    "bench/heldout_library_artifacts/integration-wait.json": {
+      "sha256": "96889eef46e053da29882e963a34546ee5a8422d93543b320dda700621d4413f",
+      "bytes": 760
+    },
+    "bench/heldout_library_artifacts/nested-layout-binary-provenance.json": {
+      "sha256": "37a0f828fd49f7847c22d77e261b5ecce646189abc668fd5a7cb92c0d662a386",
+      "bytes": 770
+    },
+    "bench/heldout_library_artifacts/nested-layout-cli-evidence.tar.gz": {
+      "sha256": "78332b6070c1346ba73b051d6a37be492be2c032ccc50ca31dae3554da55702b",
+      "bytes": 154614
+    },
+    "bench/heldout_library_artifacts/nested-layout-costs.json": {
+      "sha256": "6c2d04243240991ce1d1beb637aded037e35cf0cd0d3a9a86fcbdf6c5510bc4c",
+      "bytes": 1382
+    },
+    "bench/heldout_library_artifacts/preliminary-binary-provenance.json": {
+      "sha256": "775a0ba1b750671ed1cab5a8b5782dc0697223b4288b5e27f61c255a04a2c005",
+      "bytes": 458
+    },
+    "bench/heldout_library_artifacts/preliminary-cli-evidence.tar.gz": {
+      "sha256": "dc1563328f1cf73526d84c20fda10ff4c2fa8b4af7376979041ba9bb7d302f61",
+      "bytes": 145023
+    },
+    "bench/heldout_library_artifacts/preliminary-costs.json": {
+      "sha256": "239e7c3e60453f81443cff4c6359e68d5df524c8c8473e1c381b953213c3a307",
+      "bytes": 803
+    },
+    "bench/heldout_library_artifacts/preliminary-summary.json": {
+      "sha256": "8d63ff69baa7891dc9e6f6b7055d915e179c3d7931de0b54d8058ff7e3006979",
+      "bytes": 108085
+    },
+    "bench/heldout_library_artifacts/preview-controls.json": {
+      "sha256": "b27f2837d0d262eb221fc5c9fbc8a15b82d78385f47d8128c8183a7d819a943f",
+      "bytes": 74090
+    },
+    "bench/heldout_library_artifacts/preview-evidence.tar.gz": {
+      "sha256": "2b2263259d8efd05931f5d695bdc2414cd680bdd2fa344aff63dbc2db6ef1f50",
+      "bytes": 12802
+    },
+    "bench/heldout_library_artifacts/provider-discovery.json": {
+      "sha256": "6e070b7ef287ca3429abc61f50f59b159be2640f54d7db0b60a869e9729dd55e",
+      "bytes": 1830
+    },
+    "bench/heldout_library_artifacts/reference-integrity-final.json": {
+      "sha256": "10228c2137e234bdcbbddaf99cd24cd80b157e8f5814f824bc6d294b9ca98628",
+      "bytes": 456
+    },
+    "bench/heldout_library_artifacts/replays.json": {
+      "sha256": "a5b42148e1da2cfbe0ff84eb378ca11a38c3984bbf01722a1c3f181a87a5a431",
+      "bytes": 27684
+    },
+    "bench/heldout_library_artifacts/results/inflection-acronym-blind_retry-attempts.json": {
+      "sha256": "d4f9bff6e68206aca1b05c9c6868f12205b5134b1c11f79ed01ae473baa994b2",
+      "bytes": 31038
+    },
+    "bench/heldout_library_artifacts/results/inflection-acronym-blind_retry.json": {
+      "sha256": "113598a6bff03c20b5fb7d43f25a60adbf614c5e7c6cdacd658b2fa4488cc4a3",
+      "bytes": 33545
+    },
+    "bench/heldout_library_artifacts/results/inflection-acronym-no_verifier-attempts.json": {
+      "sha256": "ed982b3f986fefd34eb5329ab3f96b6e331cfbdce042bcd643c25b4bf7f76f86",
+      "bytes": 21496
+    },
+    "bench/heldout_library_artifacts/results/inflection-acronym-no_verifier.json": {
+      "sha256": "9e625f211829acb14d56132351ab66b6a551282eb975ebf6c9d7f7158656684b",
+      "bytes": 24000
+    },
+    "bench/heldout_library_artifacts/results/inflection-acronym-public_test-attempts.json": {
+      "sha256": "4d7c198cb7f239ce973d4908d752ad73e8fcad0fbc0626b43f8be604352f40a9",
+      "bytes": 17954
+    },
+    "bench/heldout_library_artifacts/results/inflection-acronym-public_test.json": {
+      "sha256": "a239c028df0026a9485dfd9bc496dfc4d99c58960be243244ae69519453357a1",
+      "bytes": 20482
+    },
+    "bench/heldout_library_artifacts/results/roman-subtractive-blind_retry-attempts.json": {
+      "sha256": "8dd1e87a8aa6a34b740a2e3128166830192ffdf91f7c0d97e2f9d5d3ac5b56dd",
+      "bytes": 23863
+    },
+    "bench/heldout_library_artifacts/results/roman-subtractive-blind_retry.json": {
+      "sha256": "e22aaff21adbb7e159861a25fbe29911aac9b6465e9f564a2fdb26c47d990225",
+      "bytes": 26456
+    },
+    "bench/heldout_library_artifacts/results/roman-subtractive-no_verifier-attempts.json": {
+      "sha256": "b75f67b01b68df41bbc08ee9de723e760aa1b6e89a797a8be55c1241e0e8f649",
+      "bytes": 14379
+    },
+    "bench/heldout_library_artifacts/results/roman-subtractive-no_verifier.json": {
+      "sha256": "7043452d02cfc0145f41779550c468309c6345cb11e81da3926f2ff24dda8a80",
+      "bytes": 16962
+    },
+    "bench/heldout_library_artifacts/results/roman-subtractive-public_test-attempts.json": {
+      "sha256": "5af0ff6fcb4efa88cbc0550bb26bf89ad452034a6bafcd4e0c2419e739e49eb3",
+      "bytes": 21018
+    },
+    "bench/heldout_library_artifacts/results/roman-subtractive-public_test.json": {
+      "sha256": "989b98108fd91e29a9775e35b6bd5ab2e5673f2b247dd15b264300bed77cb61e",
+      "bytes": 23629
+    },
+    "bench/heldout_library_artifacts/results/shortuuid-length-blind_retry-attempts.json": {
+      "sha256": "ce4dd3aff6b901abe85a17c0bdc84cd4734410e73545158cb3a4a76c3eab763d",
+      "bytes": 26434
+    },
+    "bench/heldout_library_artifacts/results/shortuuid-length-blind_retry.json": {
+      "sha256": "ce6ba70b908eaff46b4bb4958d9702f92f57abd7130c0a73adaf4fe578114e13",
+      "bytes": 28935
+    },
+    "bench/heldout_library_artifacts/results/shortuuid-length-no_verifier-attempts.json": {
+      "sha256": "7bcfe7b1c9a20900557c1a1e0760b0c563bc897cb05b44d97109184b972057f7",
+      "bytes": 26826
+    },
+    "bench/heldout_library_artifacts/results/shortuuid-length-no_verifier.json": {
+      "sha256": "0c4d76b5b6e2c417ced521d56f4d9f8862ed5aee07ffe7971a07475b096e8d77",
+      "bytes": 29322
+    },
+    "bench/heldout_library_artifacts/results/shortuuid-length-public_test-attempts.json": {
+      "sha256": "7e468ce56ed057d51edc7f8d9e681eb296edcf4417212daa52bf304be341f58b",
+      "bytes": 27199
+    },
+    "bench/heldout_library_artifacts/results/shortuuid-length-public_test.json": {
+      "sha256": "da5cc02a2c82e47157812afb4850f4fd84abed0f18626079ff2ac75478af1ec0",
+      "bytes": 29040
+    },
+    "bench/heldout_library_artifacts/search-summary.json": {
+      "sha256": "eb11d35f552da41eddf3e6bc17cff0b5b4051d3615ff5e644d5556a3dc5dc3f3",
+      "bytes": 1865
+    },
+    "bench/heldout_library_artifacts/summary-baselines.json": {
+      "sha256": "7a62d95984d1befc3ad6d4a8ddc108dd5a37565524f127f1fec4f9bd03434a7f",
+      "bytes": 23420
+    },
+    "bench/heldout_library_artifacts/summary.json": {
+      "sha256": "5bcba1975c1c11ea0bdf258afc0d48183e76922a04d34b57f6035fde9655ffc2",
+      "bytes": 207285
+    },
+    "bench/heldout_library_artifacts/total-costs.json": {
+      "sha256": "b516f6e74623f18d5ca7d3843ecb380a669d2d3f0a213f60dbe1498ca96deb5b",
+      "bytes": 1655
+    },
+    "bench/heldout_library_branch_lane.py": {
+      "sha256": "a3251c010b7d9e11ad2585de31b99d53b6c927dd5b6caa69f0e1ab3be9fc4776",
+      "bytes": 1849
+    },
+    "bench/heldout_library_campaign.py": {
+      "sha256": "69db16c35b2738e70780b033721d469e27c6d3585427aa42713e6bce876360c4",
+      "bytes": 21546
+    },
+    "bench/heldout_library_direct_contract.py": {
+      "sha256": "a55b320e5aaa4f4a8be1696cd8f3e76726ea455040dfaef463e3bb3c1bf0d18a",
+      "bytes": 4029
+    },
+    "bench/heldout_library_replay.py": {
+      "sha256": "e6c172306eb5c82a57e53ee3f6639852ad451f9a32e66ef3bad09847b4bb0f6e",
+      "bytes": 2184
+    },
+    "bench/heldout_library_summarize.py": {
+      "sha256": "d7fe7e0a26dcfa5e231debb73ed04f70752704fbad253e65acc0ae0e95da593c",
+      "bytes": 5251
+    },
+    "docs/research/heldout-library-campaign-2026-10-19.md": {
+      "sha256": "03bc1cae6f0c06b399c493fbd16516d158ccf825e2ee79b895a275ac7fc9be56",
+      "bytes": 24284
+    }
+  }
+}

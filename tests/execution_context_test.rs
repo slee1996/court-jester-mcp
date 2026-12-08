@@ -229,3 +229,68 @@ fn virtual_file_path_rejects_lexical_project_escape() {
     .unwrap_err();
     assert!(error.to_string().contains("outside project"));
 }
+
+#[test]
+fn mjs_cjs_js_mts_cts_stay_typescript_even_when_tsconfig_enables_jsx() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("tsconfig.json"),
+        r#"{"compilerOptions":{"jsx":"react-jsx"}}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(temp.path().join("scripts")).unwrap();
+    std::fs::create_dir_all(temp.path().join("src")).unwrap();
+
+    for name in [
+        "scripts/preview.mjs",
+        "scripts/legacy.cjs",
+        "scripts/util.mts",
+        "scripts/compat.cts",
+        "scripts/plain.js",
+        "scripts/typed.ts",
+    ] {
+        let file = temp.path().join(name);
+        std::fs::write(&file, "export const ok = true;\n").unwrap();
+        let test_file = temp.path().join("scripts/preview.test.mjs");
+        std::fs::write(&test_file, "import test from 'node:test';\n").unwrap();
+
+        let context = resolve_execution_context(ContextRequest {
+            invocation_dir: temp.path(),
+            explicit_project_dir: Some(temp.path()),
+            target_file: Some(&file),
+            test_file: Some(&test_file),
+            language: Language::TypeScript,
+            virtual_file_path: None,
+        })
+        .unwrap();
+        assert_eq!(
+            context.target_source.mode,
+            SourceMode::TypeScript,
+            "{name} must remain SourceMode::TypeScript"
+        );
+        assert_eq!(
+            context.test_source.as_ref().unwrap().mode,
+            SourceMode::TypeScript,
+            ".mjs test file must remain SourceMode::TypeScript"
+        );
+    }
+
+    for name in ["src/App.tsx", "src/Legacy.jsx"] {
+        let file = temp.path().join(name);
+        std::fs::write(&file, "export const App = () => <div />;\n").unwrap();
+        let context = resolve_execution_context(ContextRequest {
+            invocation_dir: temp.path(),
+            explicit_project_dir: Some(temp.path()),
+            target_file: Some(&file),
+            test_file: None,
+            language: Language::TypeScript,
+            virtual_file_path: None,
+        })
+        .unwrap();
+        assert_eq!(
+            context.target_source.mode,
+            SourceMode::Tsx,
+            "{name} must resolve to SourceMode::Tsx"
+        );
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "frozen_manifest_sha256": "312313ee003bff9edda6b2acc323aecf37f7faef03ce7ddcab56bc966d53f39d",
+  "final_root": "/private/tmp/cj-heldout-libraries-final-20261019",
+  "retained_cells": "Only the nine original binary-independent no-verifier/public-test/blind-retry cells",
+  "restarted_cells": "All nine CJ/Hypothesis/Atheris assisted cells, each from the pristine frozen faulty distribution, exactly two new model calls",
+  "no_prior_assisted_candidate_or_feedback_reused": true,
+  "no_private_final_scoring_feedback_supplied": true,
+  "final_binary_requires_parent_smoke_before_paid_calls": true,
+  "earlier_binary_changes": [
+    "macOS source alias and owned-workspace mapping",
+    "nested source file versus subprocess working-directory mapping",
+    "native integer mapping around zero",
+    "stable owned target instrumentation and callback registration before native Setup",
+    "completed primary invocation accounting"
+  ],
+  "pilot_calls_excluded_from_final_budget_but_retained_in_total_cost": 36,
+  "native_oracle_and_domain": "Same frozen explicit differential contracts and admitted domains across search engines; sampling distributions differ, no claim of identical generated inputs"
+}

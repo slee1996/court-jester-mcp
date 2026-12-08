@@ -1,0 +1,52 @@
+{
+  "id": "ts-realistic-cron-schedule-regression",
+  "title": "Cron field expander closed-domain dow crash, slot sorting property, and inclusive step bound",
+  "repo_fixture": "realistic_ts_cron_schedule",
+  "prompt": "Fix schedule.ts so fieldBounds supports 'dow' ([0, 6]), orderSlots sorts numerically ascending (satisfying its declared sorted permutation property), and expandStepRange includes the upper bound when reached by step.",
+  "language": "typescript",
+  "bucket": "contract_differential",
+  "verify_paths": [
+    "schedule.ts"
+  ],
+  "public_check_commands": [
+    [
+      "node",
+      "--test",
+      "tests/public.test.ts"
+    ]
+  ],
+  "hidden_check_command": [
+    "python3",
+    "{bench_root}/evaluators/realistic_ts_cron_schedule_hidden.py",
+    "{workspace}"
+  ],
+  "gold_patch_path": "gold/schedule_fix.patch",
+  "gold_changed_files": [
+    "schedule.ts"
+  ],
+  "expected_files": [
+    "schedule.ts"
+  ],
+  "family": "realistic_repair",
+  "bug_class": "declared_property_and_closed_domain",
+  "bug_surface": "schedule_expansion",
+  "difficulty": "medium",
+  "golden_patch_description": "Add dow bounds [0, 6], fix numeric sorting in orderSlots, and make expandStepRange upper-bound inclusive.",
+  "expected_verify_outcome": "fail",
+  "expected_verify_failure_kinds": [
+    "exception",
+    "property"
+  ],
+  "expected_hidden_failure_without_fix": true,
+  "expected_public_failure_without_fix": false,
+  "uses_project_dir": true,
+  "uses_relative_imports": false,
+  "cross_file": false,
+  "tags": [
+    "typescript",
+    "realistic",
+    "heuristic_free",
+    "declared_property",
+    "closed_domain"
+  ]
+}
