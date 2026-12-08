@@ -15,7 +15,8 @@ This folder now has a small canonical set at the top level, with older planning 
 - [release-readiness-private-beta.md](release-readiness-private-beta.md): current release bar and honest status read
 - [design-partner-pilot.md](design-partner-pilot.md): unlaunched pilot protocol, consent, session records, and outcome definitions
 - [releasing.md](releasing.md): GitHub-only release procedure and post-publish verification
-- [release-notes-0.2.18.md](release-notes-0.2.18.md): latest release summary, compatibility notes, and validation
+- [release-notes-0.2.19.md](release-notes-0.2.19.md): latest release summary (publication retry for `0.2.18`), CI fix, and validation
+- [release-notes-0.2.18.md](release-notes-0.2.18.md): full `0.2.18` candidate release summary, compatibility notes, and validation
 - [release-notes-0.2.17.md](release-notes-0.2.17.md): previous tagged release summary, compatibility notes, and validation
 - [benchmark-methodology.md](benchmark-methodology.md): multi-lane benchmark design (`fuzz-effectiveness-v5`, `realistic-repair-v1`, reviewed-contract campaigns, precision controls, and archived legacy suites)
 - [benchmark-2026-04-20.md](benchmark-2026-04-20.md): archived April 2026 heuristic-era `core-current` causal-control package (preserved for historical reproducibility, not current default capability)

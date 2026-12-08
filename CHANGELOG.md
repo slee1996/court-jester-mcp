@@ -4,6 +4,10 @@ This changelog tracks user-visible verifier semantics, report-shape changes, and
 
 ## Unreleased
 
+## 0.2.19 - 2026-12-08
+
+Publication retry for the immutable 0.2.18 candidate. Its hosted Ubuntu 26.04 quality gate passed all Rust, Clippy, Linux, and Docker checks and failed only `bench/test_agent_trace.py`, where invoking a login shell (`bash -lc`) executed more than 20 host `/etc/profile` commands and evicted the initial shell event from `summary["tail"]`. The test now isolates itself from host login-profile startup (`bash --noprofile --norc -lc`), checks both `events.jsonl` and `summary["tail"]`, and adds a regression test for `>20`-event tail bounding without changing any `0.2.18` runtime, CLI, or benchmark behavior. See [release notes](docs/release-notes-0.2.19.md) for validation evidence.
+
 ## 0.2.18 - 2026-12-08
 
 Reviewed-contract, workspace-ownership, soundness, runner-fidelity, modularization, and benchmark-refresh release covering issues #53, #54, #57, #59, #61–#69. Adds explicit review-gated Python contracts (`contract init|run`, `verify --contract-file`), exported Python class-instance execution, disposable owned workspace snapshots that prevent cross-worktree mutation through shared dependencies, and bounded doctor capability probes. Fixes seed-vs-generator starvation and nullable/union unwrapping, separates non-boolean equality oracle failures from target crashes, retires benchmark-overfitted function-name semantic heuristics, restores accurate human summaries/provenance/bounded reports/actionable inconclusive diagnostics/working-tree CI discovery, and enforces authoritative Python `pytest` and JS/TS exact-import runner fidelity, `.mjs`/`.cjs` source modes, and Python package-module replay `__spec__`. Decomposes `synthesize.rs`, `verify.rs`, and `sandbox.rs` into focused submodules and refreshes the benchmark suite (`fuzz-effectiveness-v5`, `realistic-repair-v1`, archived `legacy_heuristic_era` `core-current`). See [release notes](docs/release-notes-0.2.18.md) for compatibility changes, validation evidence, and limitations.
