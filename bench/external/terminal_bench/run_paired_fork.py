@@ -373,6 +373,24 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=True,
     )
     parser.add_argument(
+        "--verify-network",
+        choices=("deny", "allow"),
+        default="deny",
+        help="Network/process-spawn policy passed to court-jester verify inside Docker containers",
+    )
+    parser.add_argument(
+        "--spec-oracle",
+        action="store_true",
+        default=False,
+        help="Opt-in: enable issue-derived adversarial spec-contract oracle with base-commit red/green validation",
+    )
+    parser.add_argument(
+        "--spec-oracle-timeout-sec",
+        type=float,
+        default=180.0,
+        help="Timeout in seconds for adversarial spec test synthesis",
+    )
+    parser.add_argument(
         "--no-resume",
         dest="resume",
         action="store_false",
@@ -432,6 +450,9 @@ def main(argv: list[str] | None = None) -> int:
             "task_ids": [e["task_id"] for e in entries],
             "test_quality_mutants": args.test_quality_mutants,
             "repair_on_survived_mutants": args.repair_on_survived_mutants,
+            "verify_network": args.verify_network,
+            "spec_oracle": args.spec_oracle,
+            "spec_oracle_timeout_sec": args.spec_oracle_timeout_sec,
         }
         print(json.dumps(summary, indent=2))
         return 0
@@ -507,6 +528,9 @@ def main(argv: list[str] | None = None) -> int:
                         test_quality_mutants=args.test_quality_mutants,
                         repair_on_survived_mutants=args.repair_on_survived_mutants,
                         save_attempt0_patch=True,
+                        verify_network_policy=args.verify_network,
+                        spec_oracle=args.spec_oracle,
+                        spec_oracle_timeout_sec=args.spec_oracle_timeout_sec,
                     )
                     repair_cmd = build_tb_command(
                         tb_bin=tb_bin,
@@ -604,6 +628,9 @@ def main(argv: list[str] | None = None) -> int:
             "survived_r1": int(tel.get("survived_mutants_count") or 0),
             "survived_r2": int(tel.get("survived_mutants_count_final") or 0),
             "mutants_reduced": bool(tel.get("mutants_reduced_after_hardening")),
+            "spec_oracle_decision": tel.get("spec_oracle_decision"),
+            "spec_oracle_triggered": bool(tel.get("spec_oracle_triggered")),
+            "repaired_after_spec_oracle": bool(tel.get("repaired_after_spec_oracle")),
             "test_files_used": [
                 s.get("test_file")
                 for s in (tel.get("verify_round1") or [])
@@ -631,7 +658,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"  -> {tid}: B={'PASS' if b_res else 'FAIL' if b_res is False else 'ERR'} "
             f"R={'PASS' if r_res else 'FAIL' if r_res is False else 'ERR'} | "
-            f"trigger={rec['repair_trigger']} changed={rec['repair_changed_workspace']} "
+            f"trigger={rec['repair_trigger']} spec={rec['spec_oracle_decision']} changed={rec['repair_changed_workspace']} "
             f"vf={rec['verify_failures_r1']}->{rec['verify_failures_r2']} "
             f"mut={rec['survived_r1']}->{rec['survived_r2']} tests={rec['test_files_used']} | "
             f"CUMULATIVE ({n_valid}/{len(entries)}): B={b_pass}/{n_valid} R={r_pass}/{n_valid} "

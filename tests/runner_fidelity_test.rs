@@ -1609,3 +1609,276 @@ sys.exit(0)
         exec_no_marker.diagnostics
     );
 }
+
+#[tokio::test]
+async fn python_django_runtests_and_sympy_bin_test_route_execute_and_mutate() {
+    use court_jester::tools::verify::{verify, VerifyOptions};
+    use court_jester::types::{
+        ComplexityMetric, CoverageGate, ExecuteGate, InferredOracleGate, ReportLevel,
+        VerificationVerdict, DEFAULT_PYTHON_DOCKER_IMAGE, DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
+    };
+
+    let make_verify_opts = |test_code: &'static str| VerifyOptions {
+        test_code: Some(test_code),
+        test_source_file: None,
+        base_code: None,
+        base_source_file: None,
+        base_project_dir: None,
+        test_runner: TestRunner::Auto,
+        tests_only: false,
+        test_quality_max_mutants: None,
+        complexity_threshold: None,
+        complexity_metric: ComplexityMetric::Cyclomatic,
+        project_dir: None,
+        lint_config_path: None,
+        lint_virtual_file_path: None,
+        diff: None,
+        suppressions: None,
+        suppression_source: None,
+        auto_seed: true,
+        source_file: None,
+        output_dir: None,
+        report_level: ReportLevel::Full,
+        execute_gate: ExecuteGate::All,
+        coverage_gate: CoverageGate::ChangedExports,
+        inferred_oracle_gate: InferredOracleGate::Advisory,
+        runtime_profile: RuntimeProfile::LocalTrusted,
+        python_docker_image: DEFAULT_PYTHON_DOCKER_IMAGE,
+        typescript_docker_image: DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
+        memory_mb: 512,
+        network: NetworkPolicy::Deny,
+        harness_args: vec![],
+    };
+
+    // 1. Django-style repo (`tests/runtests.py` + `tests/test_sqlite.py`)
+    let django_dir = tempfile::tempdir().unwrap();
+    let app_dir = django_dir.path().join("myweb");
+    let tests_dir = django_dir.path().join("tests").join("migrations");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::create_dir_all(&tests_dir).unwrap();
+    std::fs::write(app_dir.join("__init__.py"), "").unwrap();
+    std::fs::write(
+        django_dir.path().join("tests").join("test_sqlite.py"),
+        "DEBUG = True\n",
+    )
+    .unwrap();
+    std::fs::write(
+        django_dir.path().join("tests").join("runtests.py"),
+        concat!(
+            "import argparse, os, sys, unittest\n",
+            "sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\n",
+            "sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n",
+            "p = argparse.ArgumentParser()\n",
+            "p.add_argument('--verbosity', type=int, default=1)\n",
+            "p.add_argument('--parallel', type=int, default=1)\n",
+            "p.add_argument('--settings', default='')\n",
+            "p.add_argument('labels', nargs='+')\n",
+            "ns = p.parse_args()\n",
+            "assert ns.settings == 'test_sqlite', f'unexpected settings: {ns.settings}'\n",
+            "suite = unittest.TestLoader().loadTestsFromNames(ns.labels)\n",
+            "res = unittest.TextTestRunner(verbosity=ns.verbosity).run(suite)\n",
+            "sys.exit(0 if res.wasSuccessful() else 1)\n",
+        ),
+    )
+    .unwrap();
+    let django_src = app_dir.join("executor.py");
+    let django_src_code = concat!(
+        "class Executor:\n",
+        "    def __init__(self, conn):\n",
+        "        self.conn = conn\n",
+        "    def should_apply(self, version: int) -> bool:\n",
+        "        return version >= self.conn['min_ver']\n",
+    );
+    std::fs::write(&django_src, django_src_code).unwrap();
+    let django_test = tests_dir.join("test_executor.py");
+    let django_test_code = concat!(
+        "import unittest\n",
+        "from myweb.executor import Executor\n",
+        "class ExecutorTests(unittest.TestCase):\n",
+        "    def test_apply_and_prints_assertion_text(self):\n",
+        "        print('simulated nested AssertionError log')\n",
+        "        ex = Executor({'min_ver': 5})\n",
+        "        self.assertTrue(ex.should_apply(10))\n",
+    );
+    std::fs::write(&django_test, django_test_code).unwrap();
+
+    let django_ctx = resolve_execution_context(ContextRequest {
+        invocation_dir: django_dir.path(),
+        explicit_project_dir: Some(django_dir.path()),
+        target_file: Some(&django_src),
+        test_file: Some(&django_test),
+        language: Language::Python,
+        virtual_file_path: None,
+    })
+    .unwrap();
+    let django_resolved = resolve_authoritative_runner(
+        Language::Python,
+        TestRunner::Auto,
+        django_test_code,
+        &django_ctx,
+    );
+    assert_eq!(django_resolved.runtime, HarnessRuntime::DjangoRuntests);
+    assert_eq!(django_resolved.adapter, Some(TestAdapter::Unittest));
+
+    let django_diff = concat!(
+        "diff --git a/myweb/executor.py b/myweb/executor.py\n",
+        "--- a/myweb/executor.py\n",
+        "+++ b/myweb/executor.py\n",
+        "@@ -4,2 +4,2 @@\n",
+        "     def should_apply(self, version: int) -> bool:\n",
+        "-        return version > self.conn['min_ver']\n",
+        "+        return version >= self.conn['min_ver']\n",
+    );
+    let mut django_opts = make_verify_opts(django_test_code);
+    django_opts.project_dir = django_dir.path().to_str();
+    django_opts.source_file = django_src.to_str();
+    django_opts.test_source_file = django_test.to_str();
+    django_opts.diff = Some(django_diff);
+    django_opts.test_quality_max_mutants = Some(2);
+    let django_report = verify(django_src_code, &Language::Python, django_opts).await;
+    assert_eq!(
+        django_report.verdict,
+        VerificationVerdict::Pass,
+        "passing Django runtests printing 'AssertionError' text must pass: {django_report:#?}"
+    );
+    let django_tq = django_report
+        .stages
+        .iter()
+        .find(|s| s.name == "test_quality")
+        .and_then(|s| s.detail.as_ref())
+        .expect("django test_quality detail");
+    assert_eq!(
+        django_tq["baseline_eligible"].as_bool(),
+        Some(true),
+        "{django_tq:#?}"
+    );
+    assert_eq!(django_tq["counts"]["planned"].as_u64(), Some(1));
+    assert_eq!(django_tq["counts"]["survived"].as_u64(), Some(1));
+
+    // 2. SymPy-style repo (`bin/test -C --verbose <relpath>`)
+    let sympy_dir = tempfile::tempdir().unwrap();
+    let bin_dir = sympy_dir.path().join("bin");
+    let pkg_dir = sympy_dir.path().join("sympkg").join("printing");
+    let pkg_tests_dir = pkg_dir.join("tests");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    std::fs::create_dir_all(&pkg_tests_dir).unwrap();
+    std::fs::write(sympy_dir.path().join("sympkg").join("__init__.py"), "").unwrap();
+    std::fs::write(pkg_dir.join("__init__.py"), "").unwrap();
+    std::fs::write(
+        bin_dir.join("test"),
+        concat!(
+            "#!/usr/bin/env python3\n",
+            "# sympy runtests runner\n",
+            "import importlib.util, os, sys\n",
+            "top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n",
+            "sys.path.insert(0, top)\n",
+            "target = [a for a in sys.argv[1:] if not a.startswith('-')][0]\n",
+            "spec = importlib.util.spec_from_file_location('sym_t', os.path.join(top, target))\n",
+            "mod = importlib.util.module_from_spec(spec)\n",
+            "spec.loader.exec_module(mod)\n",
+            "passed = failed = 0\n",
+            "for name in sorted(dir(mod)):\n",
+            "    if name.startswith('test_') and callable(getattr(mod, name)):\n",
+            "        try:\n",
+            "            getattr(mod, name)()\n",
+            "            passed += 1\n",
+            "        except Exception as exc:\n",
+            "            failed += 1\n",
+            "            print(f'___ {target}:{name} ___')\n",
+            "            print(f'{type(exc).__name__}: {exc}')\n",
+            "print(f'tests finished: {passed} passed, {failed} failed, in 0.01 seconds')\n",
+            "if failed:\n",
+            "    print('DO *NOT* COMMIT!')\n",
+            "    sys.exit(1)\n",
+        ),
+    )
+    .unwrap();
+    let sympy_src = pkg_dir.join("latex.py");
+    let sympy_src_code =
+        "def fmt_limit(n: int) -> str:\n    return 'big' if n >= 10 else 'small'\n";
+    std::fs::write(&sympy_src, sympy_src_code).unwrap();
+    let sympy_test = pkg_tests_dir.join("test_latex.py");
+    let sympy_test_code = concat!(
+        "from sympkg.printing.latex import fmt_limit\n",
+        "def test_fmt():\n",
+        "    assert fmt_limit(10) == 'big'\n",
+        "    assert fmt_limit(2) == 'small'\n",
+    );
+    std::fs::write(&sympy_test, sympy_test_code).unwrap();
+
+    let sympy_ctx = resolve_execution_context(ContextRequest {
+        invocation_dir: sympy_dir.path(),
+        explicit_project_dir: Some(sympy_dir.path()),
+        target_file: Some(&sympy_src),
+        test_file: Some(&sympy_test),
+        language: Language::Python,
+        virtual_file_path: None,
+    })
+    .unwrap();
+    let sympy_resolved = resolve_authoritative_runner(
+        Language::Python,
+        TestRunner::Auto,
+        sympy_test_code,
+        &sympy_ctx,
+    );
+    assert_eq!(sympy_resolved.runtime, HarnessRuntime::SympyTest);
+    assert_eq!(sympy_resolved.adapter, Some(TestAdapter::SympyTest));
+
+    let sympy_diff = concat!(
+        "diff --git a/sympkg/printing/latex.py b/sympkg/printing/latex.py\n",
+        "--- a/sympkg/printing/latex.py\n",
+        "+++ b/sympkg/printing/latex.py\n",
+        "@@ -1,2 +1,2 @@\n",
+        " def fmt_limit(n: int) -> str:\n",
+        "-    return 'big' if n > 10 else 'small'\n",
+        "+    return 'big' if n >= 10 else 'small'\n",
+    );
+    let mut sympy_opts = make_verify_opts(sympy_test_code);
+    sympy_opts.project_dir = sympy_dir.path().to_str();
+    sympy_opts.source_file = sympy_src.to_str();
+    sympy_opts.test_source_file = sympy_test.to_str();
+    sympy_opts.diff = Some(sympy_diff);
+    sympy_opts.test_quality_max_mutants = Some(2);
+    let sympy_report = verify(sympy_src_code, &Language::Python, sympy_opts).await;
+    assert_eq!(
+        sympy_report.verdict,
+        VerificationVerdict::Pass,
+        "{sympy_report:#?}"
+    );
+    let sympy_tq = sympy_report
+        .stages
+        .iter()
+        .find(|s| s.name == "test_quality")
+        .and_then(|s| s.detail.as_ref())
+        .expect("sympy test_quality detail");
+    assert_eq!(
+        sympy_tq["baseline_eligible"].as_bool(),
+        Some(true),
+        "{sympy_tq:#?}"
+    );
+    assert_eq!(sympy_tq["counts"]["planned"].as_u64(), Some(1));
+    assert_eq!(sympy_tq["counts"]["killed"].as_u64(), Some(1));
+
+    // Failing SymPy test classifies cleanly as TargetCode / AssertionFailure / Gating.
+    let failing_sympy_test = "from sympkg.printing.latex import fmt_limit\ndef test_fmt():\n    assert fmt_limit(10) == 'wrong'\n";
+    std::fs::write(&sympy_test, failing_sympy_test).unwrap();
+    let mut fail_opts = make_verify_opts(failing_sympy_test);
+    fail_opts.project_dir = sympy_dir.path().to_str();
+    fail_opts.source_file = sympy_src.to_str();
+    fail_opts.test_source_file = sympy_test.to_str();
+    fail_opts.diff = Some(sympy_diff);
+    let fail_report = verify(sympy_src_code, &Language::Python, fail_opts).await;
+    assert_eq!(
+        fail_report.verdict,
+        VerificationVerdict::Fail,
+        "{fail_report:#?}"
+    );
+    assert!(
+        fail_report.diagnostics.iter().any(|d| {
+            d.domain == FailureDomain::TargetCode
+                && d.kind == FailureKind::AssertionFailure
+                && d.impact == DiagnosticImpact::Gating
+        }),
+        "{fail_report:#?}"
+    );
+}

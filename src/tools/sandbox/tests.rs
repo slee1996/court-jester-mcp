@@ -2707,3 +2707,168 @@ fn unittest_classifier_handles_exit_zero_no_tests_and_loader_errors() {
         "{syntax:#?}"
     );
 }
+
+#[test]
+fn pytest_stdout_sandbox_denials_and_nested_pytester_sessions_do_not_false_gate() {
+    let limits = ExecutionLimits {
+        timeout_seconds: 10.0,
+        memory_mb: 512,
+        runtime_profile: RuntimeProfile::LocalTrusted,
+        network_policy: NetworkPolicy::Deny,
+    };
+    let make_process = |stdout: &str, stderr: &str, code: i32| ExecutionResult {
+        stdout: stdout.into(),
+        stderr: stderr.into(),
+        exit_code: Some(code),
+        timed_out: false,
+        memory_error: false,
+        duration_ms: 10,
+        termination: Some(crate::types::ProcessTermination {
+            kind: crate::types::ProcessTerminationKind::Exited,
+            exit_code: Some(code),
+            signal: None,
+            signal_name: None,
+        }),
+        diagnostics: vec![],
+    };
+
+    // 1. Sandbox process spawn denial printed to pytest stdout (pylint-6528 / pytest-10081 pattern)
+    // must classify as Environment / ProcessSpawnDenied (Blocking), NEVER TargetCode / AssertionFailure.
+    let spawn_denied_stdout = "\
+============================= test session starts ==============================
+collected 2 items
+tests/test_self.py .F                                                    [100%]
+=================================== FAILURES ===================================
+___________________________ TestRunTC.test_version _____________________________
+E   PermissionError: court-jester process spawn denied
+=========================== short test summary info ============================
+FAILED tests/test_self.py::TestRunTC::test_version - PermissionError: court-jester process spawn denied
+========================= 1 failed, 1 passed in 0.20s ==========================
+";
+    let spawn_diags = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Pytest),
+        &make_process(spawn_denied_stdout, "", 1),
+        &limits,
+        Some("python3 -m pytest -s tests/test_self.py"),
+    );
+    assert!(
+        spawn_diags.iter().any(|d| {
+            d.domain == FailureDomain::Environment
+                && d.kind == FailureKind::ProcessSpawnDenied
+                && d.impact == DiagnosticImpact::Blocking
+        }),
+        "expected ProcessSpawnDenied diagnostic: {spawn_diags:#?}"
+    );
+    assert!(
+        spawn_diags
+            .iter()
+            .all(|d| d.kind != FailureKind::AssertionFailure),
+        "sandbox process denial must never promote to AssertionFailure: {spawn_diags:#?}"
+    );
+
+    // 2. Sandbox network denial printed to pytest stdout (requests-1766/1724 pattern)
+    // must classify as Environment / NetworkDenied (Blocking), NEVER AssertionFailure.
+    let net_denied_stdout = "\
+============================= test session starts ==============================
+collected 1 item
+test_requests.py F                                                       [100%]
+=================================== FAILURES ===================================
+_______________________ test_BASICAUTH_TUPLE_HTTP_200 __________________________
+E   PermissionError: court-jester network access denied
+=========================== short test summary info ============================
+FAILED test_requests.py::test_BASICAUTH_TUPLE_HTTP_200 - PermissionError: court-jester network access denied
+============================== 1 failed in 0.15s ===============================
+";
+    let net_diags = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Pytest),
+        &make_process(net_denied_stdout, "", 1),
+        &limits,
+        Some("python3 -m pytest -s test_requests.py"),
+    );
+    assert!(
+        net_diags.iter().any(|d| {
+            d.domain == FailureDomain::Environment
+                && d.kind == FailureKind::NetworkDenied
+                && d.impact == DiagnosticImpact::Blocking
+        }),
+        "expected NetworkDenied diagnostic: {net_diags:#?}"
+    );
+    assert!(
+        net_diags
+            .iter()
+            .all(|d| d.kind != FailureKind::AssertionFailure),
+        "sandbox network denial must never promote to AssertionFailure: {net_diags:#?}"
+    );
+
+    // 3. Passing outer pytest run with nested pytester failures printed under `-s`
+    // (pytest-5787 pattern) must produce ZERO diagnostics.
+    let pytester_pass_stdout = "\
+============================= test session starts ==============================
+collected 2 items
+testing/test_reports.py ============================= test session starts ==============================
+collected 2 items
+test_inner.py F.                                                         [100%]
+=================================== FAILURES ===================================
+____________________________________ test_a ____________________________________
+>   def test_a(): assert False
+E   AssertionError: assert False
+========================= 1 failed, 1 passed in 0.01s ==========================
+.============================= test session starts ==============================
+collected 1 item
+test_inner2.py .                                                         [100%]
+============================== 1 passed in 0.00s ===============================
+.
+============================== 2 passed in 0.40s ===============================
+";
+    let pass_diags = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Pytest),
+        &make_process(pytester_pass_stdout, "", 0),
+        &limits,
+        Some("python3 -m pytest -s testing/test_reports.py"),
+    );
+    assert!(
+        pass_diags.is_empty(),
+        "passing outer pytest with nested pytester failures must not fail: {pass_diags:#?}"
+    );
+
+    // 4. Failing outer pytest after nested pytester failures must report ONLY the outer
+    // failure (or outer missing-fixture error), ignoring inner pytester `FAILED` lines.
+    let pytester_outer_fixture_err = "\
+============================= test session starts ==============================
+collected 2 items
+testing/test_reports.py ============================= test session starts ==============================
+collected 1 item
+test_inner.py F                                                          [100%]
+=================================== FAILURES ===================================
+____________________________________ test_a ____________________________________
+E   AssertionError: inner expected fail
+FAILED test_inner.py::test_a - AssertionError: inner expected fail
+============================== 1 failed in 0.01s ===============================
+.E
+==================================== ERRORS ====================================
+_____________________ ERROR at setup of test_outer_case ________________________
+file testing/test_reports.py, line 40
+E       fixture 'missing_plugin_fixture' not found
+========================= 1 passed, 1 error in 0.25s ===========================
+";
+    let outer_err_diags = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Pytest),
+        &make_process(pytester_outer_fixture_err, "", 1),
+        &limits,
+        Some("python3 -m pytest -s testing/test_reports.py"),
+    );
+    assert!(
+        outer_err_diags.iter().any(|d| {
+            d.domain == FailureDomain::Environment
+                && d.kind == FailureKind::InvalidConfiguration
+                && d.message.contains("missing_plugin_fixture")
+        }),
+        "inner pytester FAILED must not mask outer missing fixture error: {outer_err_diags:#?}"
+    );
+    assert!(
+        outer_err_diags
+            .iter()
+            .all(|d| d.kind != FailureKind::AssertionFailure),
+        "inner pytester AssertionError must not promote outer setup error to AssertionFailure: {outer_err_diags:#?}"
+    );
+}

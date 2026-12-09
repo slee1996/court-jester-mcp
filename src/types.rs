@@ -268,6 +268,8 @@ pub enum HarnessRuntime {
     Python,
     Pytest,
     Unittest,
+    DjangoRuntests,
+    SympyTest,
     NodeScript,
     TsxScript,
     BunScript,
@@ -284,6 +286,7 @@ pub enum HarnessRuntime {
 pub enum TestAdapter {
     Pytest,
     Unittest,
+    SympyTest,
     NodeTap,
     BunJunit,
     VitestJson,

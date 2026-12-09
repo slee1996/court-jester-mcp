@@ -957,6 +957,41 @@ pub(super) async fn run_harness_in_docker(
                 unittest_arg,
             ]
         }
+        crate::types::HarnessRuntime::DjangoRuntests => {
+            let label = super::django_runtests_label(&container_artifact, &container_cwd)
+                .unwrap_or_else(|| artifact.clone());
+            let mut cmd = vec![
+                "python3".to_string(),
+                "tests/runtests.py".to_string(),
+                "--verbosity".to_string(),
+                "2".to_string(),
+                "--parallel".to_string(),
+                "1".to_string(),
+            ];
+            if context
+                .workspace_root
+                .join("tests/test_sqlite.py")
+                .is_file()
+            {
+                cmd.push("--settings=test_sqlite".to_string());
+            }
+            cmd.push(label);
+            cmd
+        }
+        crate::types::HarnessRuntime::SympyTest => {
+            let rel = container_artifact
+                .strip_prefix(&container_cwd)
+                .ok()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or(artifact);
+            vec![
+                "python3".to_string(),
+                "bin/test".to_string(),
+                "-C".to_string(),
+                "--verbose".to_string(),
+                rel,
+            ]
+        }
         crate::types::HarnessRuntime::NodeScript => vec![
             "node".to_string(),
             "--no-warnings".to_string(),
@@ -1091,6 +1126,8 @@ pub(super) async fn run_harness_in_docker(
             crate::types::HarnessRuntime::Python
                 | crate::types::HarnessRuntime::Pytest
                 | crate::types::HarnessRuntime::Unittest
+                | crate::types::HarnessRuntime::DjangoRuntests
+                | crate::types::HarnessRuntime::SympyTest
                 | crate::types::HarnessRuntime::BunScript
                 | crate::types::HarnessRuntime::BunTest
         )

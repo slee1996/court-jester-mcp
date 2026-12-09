@@ -625,13 +625,14 @@ pub(super) async fn run_authoritative_test(
             .map(|line| sandbox::test_output_line(line, resolved.adapter)),
     );
     let has_non_target_blocker = has_non_target_blocking_diagnostic(&result.diagnostics);
+    let is_opaque_script = matches!(resolved.adapter, None | Some(TestAdapter::Opaque));
     let has_assertion_failure = !has_non_target_blocker
-        && (test_output.contains("Assertion failed")
-            || test_output.contains("AssertionError")
-            || result.diagnostics.iter().any(|diagnostic| {
-                diagnostic.kind == FailureKind::AssertionFailure
-                    && diagnostic.component == DiagnosticComponent::AuthoritativeTestRunner
-            }));
+        && (result.diagnostics.iter().any(|diagnostic| {
+            diagnostic.kind == FailureKind::AssertionFailure
+                && diagnostic.component == DiagnosticComponent::AuthoritativeTestRunner
+        }) || (is_opaque_script
+            && (test_output.contains("Assertion failed")
+                || (result.exit_code != Some(0) && test_output.contains("AssertionError")))));
     let test_ok = result.exit_code == Some(0)
         && !result.timed_out
         && !result.memory_error

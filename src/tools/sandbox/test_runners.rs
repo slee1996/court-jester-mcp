@@ -603,6 +603,48 @@ fn python_line_imports_pytest(trimmed: &str) -> bool {
 /// - TypeScript `TestRunner::RepoNative` resolves a concrete instrumented runner when the
 ///   file or repository declares Bun, Node test, Vitest, or Jest, and fails closed upfront
 ///   with an actionable `unsupported_reason` when only an uninstrumentable opaque runner exists.
+fn context_is_django_runtests_repo(context: &ExecutionContext) -> bool {
+    if !context.workspace_root.join("tests/runtests.py").is_file() {
+        return false;
+    }
+    let Some(test_path) = context
+        .test_source
+        .as_ref()
+        .and_then(|source| source.source_file.as_deref())
+    else {
+        return false;
+    };
+    if super::django_runtests_label(test_path, &context.workspace_root).is_some() {
+        return true;
+    }
+    if let (Ok(canon_test), Ok(canon_root)) = (
+        std::fs::canonicalize(test_path),
+        std::fs::canonicalize(&context.workspace_root),
+    ) {
+        return super::django_runtests_label(&canon_test, &canon_root).is_some();
+    }
+    false
+}
+
+fn context_is_sympy_test_repo(context: &ExecutionContext) -> bool {
+    let runner = context.workspace_root.join("bin/test");
+    if !runner.is_file() {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(&runner) else {
+        return false;
+    };
+    let prefix = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]);
+    let has_python_shebang = prefix
+        .lines()
+        .next()
+        .is_some_and(|line| line.starts_with("#!") && line.contains("python"));
+    has_python_shebang
+        || prefix.contains("sympy.test")
+        || prefix.contains("from sympy")
+        || prefix.contains("runtests")
+}
+
 pub fn resolve_authoritative_runner(
     language: Language,
     requested: TestRunner,
@@ -612,9 +654,29 @@ pub fn resolve_authoritative_runner(
     match language {
         Language::Python => {
             let python_analysis = analyze_python_test_file(test_code);
+            let is_django = context_is_django_runtests_repo(context)
+                && !python_analysis.imports_pytest
+                && !python_analysis.is_self_executing();
+            let is_sympy = context_is_sympy_test_repo(context)
+                && python_analysis.uses_pytest()
+                && !python_analysis.imports_pytest;
             match requested {
                 TestRunner::RepoNative => {
-                    if python_analysis.is_pure_unittest_structure() {
+                    if is_django {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::RepoNative,
+                            runtime: HarnessRuntime::DjangoRuntests,
+                            adapter: Some(TestAdapter::Unittest),
+                            unsupported_reason: None,
+                        }
+                    } else if is_sympy {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::RepoNative,
+                            runtime: HarnessRuntime::SympyTest,
+                            adapter: Some(TestAdapter::SympyTest),
+                            unsupported_reason: None,
+                        }
+                    } else if python_analysis.is_pure_unittest_structure() {
                         ResolvedAuthoritativeRunner {
                             selected_runner: TestRunner::RepoNative,
                             runtime: HarnessRuntime::Unittest,
@@ -631,7 +693,21 @@ pub fn resolve_authoritative_runner(
                     }
                 }
                 TestRunner::Auto => {
-                    if python_analysis.uses_pytest() {
+                    if is_django {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::Auto,
+                            runtime: HarnessRuntime::DjangoRuntests,
+                            adapter: Some(TestAdapter::Unittest),
+                            unsupported_reason: None,
+                        }
+                    } else if is_sympy {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::Auto,
+                            runtime: HarnessRuntime::SympyTest,
+                            adapter: Some(TestAdapter::SympyTest),
+                            unsupported_reason: None,
+                        }
+                    } else if python_analysis.uses_pytest() {
                         ResolvedAuthoritativeRunner {
                             selected_runner: TestRunner::Auto,
                             runtime: HarnessRuntime::Pytest,
@@ -1790,13 +1866,71 @@ impl PytestOutputAnalysis<'_> {
     }
 }
 
+fn is_pytest_session_start_banner(trimmed: &str) -> bool {
+    trimmed.ends_with("===")
+        && trimmed.find("===").is_some_and(|start| {
+            trimmed[start..]
+                .trim_matches('=')
+                .trim()
+                .eq_ignore_ascii_case("test session starts")
+        })
+}
+
+fn is_pytest_session_end_banner(trimmed: &str) -> bool {
+    if !(trimmed.starts_with("===") && trimmed.ends_with("===")) {
+        return false;
+    }
+    let inner = trimmed.trim_matches('=').trim();
+    if inner.is_empty() {
+        return false;
+    }
+    let lower = inner.to_ascii_lowercase();
+    let has_outcome_word = [
+        " passed",
+        " failed",
+        " error",
+        " errors",
+        " skipped",
+        " xfailed",
+        " xpassed",
+        " deselected",
+        "no tests ran",
+    ]
+    .iter()
+    .any(|word| lower.contains(word));
+    has_outcome_word
+        && lower.contains(" in ")
+        && lower
+            .split_whitespace()
+            .last()
+            .is_some_and(|tok| tok.ends_with('s') || tok.ends_with(')'))
+}
+
 fn analyze_pytest_output(combined: &str) -> PytestOutputAnalysis<'_> {
     let mut analysis = PytestOutputAnalysis::default();
     let mut section = PytestSection::Preamble;
     let mut in_error_block = false;
+    let mut saw_outer_session_start = false;
+    let mut nested_session_depth = 0usize;
 
     for trimmed in combined.lines().map(str::trim) {
         if trimmed.is_empty() {
+            continue;
+        }
+        if is_pytest_session_start_banner(trimmed) {
+            if !saw_outer_session_start {
+                saw_outer_session_start = true;
+                section = PytestSection::Other;
+                in_error_block = false;
+            } else {
+                nested_session_depth += 1;
+            }
+            continue;
+        }
+        if nested_session_depth > 0 {
+            if is_pytest_session_end_banner(trimmed) {
+                nested_session_depth -= 1;
+            }
             continue;
         }
         if let Some(next_section) = pytest_section_banner(trimmed) {
@@ -2380,6 +2514,169 @@ fn classify_unittest_result(
     })
 }
 
+fn sympy_test_ran_zero_tests(combined: &str) -> bool {
+    let lower = combined.to_ascii_lowercase();
+    (lower.contains("tests finished: 0 passed") || lower.contains("no tests ran"))
+        && !lower.contains(" failed")
+        && !lower.contains(" exception")
+}
+
+fn sympy_summary_reports_failure(trimmed: &str) -> bool {
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.contains("tests finished:") {
+        return false;
+    }
+    let tokens: Vec<&str> = lower.trim_matches('=').split_whitespace().collect();
+    tokens.windows(2).any(|pair| {
+        let word = pair[1].trim_end_matches([',', '.']);
+        matches!(word, "failed" | "exception" | "exceptions")
+            && pair[0].parse::<usize>().is_ok_and(|count| count > 0)
+    })
+}
+
+fn classify_sympy_test_result(
+    process: &ExecutionResult,
+    limits: &ExecutionLimits,
+    command: Option<&str>,
+) -> Option<FailureDiagnostic> {
+    let cmd_suffix = format_command_suffix(command);
+    let combined = format!("{}\n{}", process.stdout, process.stderr);
+
+    if process.exit_code == Some(0) {
+        if sympy_test_ran_zero_tests(&combined) {
+            return Some(FailureDiagnostic {
+                domain: FailureDomain::Environment,
+                kind: FailureKind::HarnessProtocol,
+                component: DiagnosticComponent::AuthoritativeTestRunner,
+                impact: DiagnosticImpact::Blocking,
+                message: format!(
+                    "sympy bin/test collected 0 tests; no authoritative tests executed{cmd_suffix}"
+                ),
+                process: process.termination.clone(),
+                limits: Some(limits.clone()),
+            });
+        }
+        return None;
+    }
+
+    if sympy_test_ran_zero_tests(&combined) {
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::Environment,
+            kind: FailureKind::HarnessProtocol,
+            component: DiagnosticComponent::AuthoritativeTestRunner,
+            impact: DiagnosticImpact::Blocking,
+            message: format!(
+                "sympy bin/test collected 0 tests (exit_code={:?}); no authoritative tests executed{cmd_suffix}",
+                process.exit_code
+            ),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
+
+    let mut failure_headers: Vec<&str> = Vec::new();
+    let mut exception_lines: Vec<&str> = Vec::new();
+    let mut import_or_syntax_lines: Vec<&str> = Vec::new();
+    let mut saw_failed_summary = false;
+
+    for raw_line in combined.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if sympy_summary_reports_failure(trimmed) || trimmed == "DO *NOT* COMMIT!" {
+            saw_failed_summary = true;
+            continue;
+        }
+        if trimmed.starts_with("___") && trimmed.ends_with("___") {
+            let inner = trimmed.trim_matches('_').trim();
+            if inner.contains(':') && !inner.is_empty() {
+                failure_headers.push(inner);
+            }
+            continue;
+        }
+        if trimmed.starts_with("ModuleNotFoundError:")
+            || trimmed.starts_with("ImportError:")
+            || trimmed.starts_with("SyntaxError:")
+            || trimmed.starts_with("IndentationError:")
+            || trimmed.starts_with("TabError:")
+        {
+            import_or_syntax_lines.push(trimmed);
+            exception_lines.push(trimmed);
+            continue;
+        }
+        if is_python_exception_summary_line(trimmed) {
+            exception_lines.push(trimmed);
+        }
+    }
+
+    let has_real_failure = saw_failed_summary || !failure_headers.is_empty();
+    if !import_or_syntax_lines.is_empty() && !has_real_failure {
+        let detail = bounded_excerpt(&import_or_syntax_lines.join(" | "), 240);
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::Environment,
+            kind: FailureKind::ModuleLoad,
+            component: DiagnosticComponent::ModuleLoader,
+            impact: DiagnosticImpact::Blocking,
+            message: format!("sympy bin/test failed during test loading: {detail}{cmd_suffix}"),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
+
+    if has_real_failure {
+        let mut parts: Vec<&str> = Vec::new();
+        if let Some(header) = failure_headers.first() {
+            parts.push(header);
+        }
+        if let Some(exc) = exception_lines.first() {
+            if !parts.contains(exc) {
+                parts.push(exc);
+            }
+        }
+        let detail = if parts.is_empty() {
+            let fallback = bounded_excerpt(&combined, 220);
+            if fallback.is_empty() {
+                String::new()
+            } else {
+                format!(": {fallback}")
+            }
+        } else {
+            format!(": {}", bounded_excerpt(&parts.join(" | "), 240))
+        };
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::TargetCode,
+            kind: FailureKind::AssertionFailure,
+            component: DiagnosticComponent::AuthoritativeTestRunner,
+            impact: DiagnosticImpact::Gating,
+            message: format!("authoritative sympy test failed{detail}{cmd_suffix}"),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
+
+    let detail = {
+        let fallback = bounded_excerpt(&combined, 220);
+        if fallback.is_empty() {
+            String::new()
+        } else {
+            format!(": {fallback}")
+        }
+    };
+    Some(FailureDiagnostic {
+        domain: FailureDomain::VerifierHarness,
+        kind: FailureKind::HarnessProtocol,
+        component: DiagnosticComponent::AuthoritativeTestRunner,
+        impact: DiagnosticImpact::Blocking,
+        message: format!(
+            "sympy bin/test exited {:?} without a recognized test result{detail}{cmd_suffix}",
+            process.exit_code
+        ),
+        process: process.termination.clone(),
+        limits: Some(limits.clone()),
+    })
+}
+
 pub(super) fn harness_diagnostics(
     adapter: Option<TestAdapter>,
     process: &ExecutionResult,
@@ -2535,10 +2832,22 @@ pub(super) fn harness_diagnostics_with_command(
         });
     }
 
+    // Structured Python test runners (pytest, unittest/runtests.py, SymPy bin/test)
+    // capture uncaught test exceptions and render tracebacks onto stdout rather than
+    // stderr, so inspect stdout for sandbox policy sentinels on those adapters while
+    // keeping Opaque adapter transport strictly stderr-scoped.
+    let stdout_transports_python_tracebacks = matches!(
+        adapter,
+        Some(TestAdapter::Pytest | TestAdapter::Unittest | TestAdapter::SympyTest)
+    );
     if limits.network_policy == NetworkPolicy::Deny
-        && process
+        && (process
             .stderr
             .contains("court-jester network access denied")
+            || (stdout_transports_python_tracebacks
+                && process
+                    .stdout
+                    .contains("court-jester network access denied")))
     {
         diagnostics.push(FailureDiagnostic {
             domain: FailureDomain::Environment,
@@ -2551,7 +2860,9 @@ pub(super) fn harness_diagnostics_with_command(
         });
     }
     if limits.network_policy == NetworkPolicy::Deny
-        && process.stderr.contains("court-jester process spawn denied")
+        && (process.stderr.contains("court-jester process spawn denied")
+            || (stdout_transports_python_tracebacks
+                && process.stdout.contains("court-jester process spawn denied")))
     {
         diagnostics.push(FailureDiagnostic {
             domain: FailureDomain::Environment,
@@ -2574,6 +2885,12 @@ pub(super) fn harness_diagnostics_with_command(
     }
     if adapter == Some(TestAdapter::Unittest) && process.exit_code == Some(0) {
         if let Some(diagnostic) = classify_unittest_result(process, limits, command) {
+            diagnostics.push(diagnostic);
+        }
+        return diagnostics;
+    }
+    if adapter == Some(TestAdapter::SympyTest) && process.exit_code == Some(0) {
+        if let Some(diagnostic) = classify_sympy_test_result(process, limits, command) {
             diagnostics.push(diagnostic);
         }
         return diagnostics;
@@ -2602,6 +2919,14 @@ pub(super) fn harness_diagnostics_with_command(
                 return diagnostics;
             }
             if let Some(diagnostic) = classify_unittest_result(process, limits, command) {
+                diagnostics.push(diagnostic);
+            }
+        }
+        TestAdapter::SympyTest => {
+            if has_non_target_blocker {
+                return diagnostics;
+            }
+            if let Some(diagnostic) = classify_sympy_test_result(process, limits, command) {
                 diagnostics.push(diagnostic);
             }
         }

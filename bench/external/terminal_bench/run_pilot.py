@@ -103,6 +103,9 @@ def _build_agent_kwargs(
     test_quality_mutants: int = 0,
     repair_on_survived_mutants: bool = False,
     save_attempt0_patch: bool = False,
+    verify_network_policy: str = "deny",
+    spec_oracle: bool = False,
+    spec_oracle_timeout_sec: float = 180.0,
 ) -> list[tuple[str, str]]:
     pairs = [
         ("policy", policy),
@@ -123,6 +126,13 @@ def _build_agent_kwargs(
         pairs.append(("repair_on_survived_mutants", "True"))
     if save_attempt0_patch:
         pairs.append(("save_attempt0_patch", "True"))
+    if str(verify_network_policy or "deny").strip().lower() != "deny":
+        pairs.append(
+            ("verify_network_policy", str(verify_network_policy).strip().lower())
+        )
+    if spec_oracle:
+        pairs.append(("spec_oracle", "True"))
+        pairs.append(("spec_oracle_timeout_sec", _format_timeout(spec_oracle_timeout_sec)))
     for key, val in pairs:
         if "=" in key or "=" in val:
             raise ValueError(
@@ -336,6 +346,9 @@ def build_pilot_plan(args: argparse.Namespace) -> dict[str, Any]:
                 test_quality_mutants=args.test_quality_mutants,
                 repair_on_survived_mutants=args.repair_on_survived_mutants,
                 save_attempt0_patch=args.save_attempt0_patch,
+                verify_network_policy=args.verify_network,
+                spec_oracle=args.spec_oracle,
+                spec_oracle_timeout_sec=args.spec_oracle_timeout_sec,
             )
             argv = build_tb_command(
                 tb_bin=tb_bin,
@@ -549,6 +562,24 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Save attempt0.patch (before verify/repair) and final.patch (after repair) in agent-logs for paired Attempt-0 fork grading",
+    )
+    parser.add_argument(
+        "--verify-network",
+        choices=("deny", "allow"),
+        default="deny",
+        help="Network/process-spawn policy passed to court-jester verify inside Docker containers (default: deny)",
+    )
+    parser.add_argument(
+        "--spec-oracle",
+        action="store_true",
+        default=False,
+        help="Opt-in: synthesize an issue-derived adversarial spec test when Round 1 passes and validate fail-closed against base commit",
+    )
+    parser.add_argument(
+        "--spec-oracle-timeout-sec",
+        type=float,
+        default=180.0,
+        help="Timeout in seconds for adversarial spec test synthesis (default: 180)",
     )
     parser.add_argument(
         "--no-rebuild",

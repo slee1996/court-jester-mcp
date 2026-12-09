@@ -439,8 +439,27 @@ fn uv_python_runtime(
 fn is_python_runtime(runtime: HarnessRuntime) -> bool {
     matches!(
         runtime,
-        HarnessRuntime::Python | HarnessRuntime::Pytest | HarnessRuntime::Unittest
+        HarnessRuntime::Python
+            | HarnessRuntime::Pytest
+            | HarnessRuntime::Unittest
+            | HarnessRuntime::DjangoRuntests
+            | HarnessRuntime::SympyTest
     )
+}
+
+pub(super) fn django_runtests_label(
+    test_file: &std::path::Path,
+    workspace_root: &std::path::Path,
+) -> Option<String> {
+    let tests_root = workspace_root.join("tests");
+    let rel = test_file.strip_prefix(&tests_root).ok()?;
+    let rel_str = rel.to_string_lossy().replace('\\', "/");
+    let stripped = rel_str.strip_suffix(".py")?;
+    if stripped.is_empty() || stripped == "runtests" {
+        return None;
+    }
+    let dotted = stripped.trim_matches('/').replace('/', ".");
+    (!dotted.is_empty()).then_some(dotted)
 }
 
 fn pytest_launch_cwd(
@@ -919,7 +938,11 @@ async fn execute_owned_harness(
         }
     };
     let executable_name = match harness.runtime {
-        HarnessRuntime::Python | HarnessRuntime::Pytest | HarnessRuntime::Unittest => "python3",
+        HarnessRuntime::Python
+        | HarnessRuntime::Pytest
+        | HarnessRuntime::Unittest
+        | HarnessRuntime::DjangoRuntests
+        | HarnessRuntime::SympyTest => "python3",
         HarnessRuntime::NodeScript | HarnessRuntime::NodeTest | HarnessRuntime::TsxScript => {
             if harness.runtime == HarnessRuntime::TsxScript {
                 "tsx"
@@ -973,6 +996,21 @@ async fn execute_owned_harness(
         }
         HarnessRuntime::Unittest => {
             args.extend(["-m", "unittest", "-v"].map(Into::into));
+        }
+        HarnessRuntime::DjangoRuntests => {
+            args.extend(
+                ["tests/runtests.py", "--verbosity", "2", "--parallel", "1"].map(Into::into),
+            );
+            if context
+                .workspace_root
+                .join("tests/test_sqlite.py")
+                .is_file()
+            {
+                args.push("--settings=test_sqlite".into());
+            }
+        }
+        HarnessRuntime::SympyTest => {
+            args.extend(["bin/test", "-C", "--verbose"].map(Into::into));
         }
         HarnessRuntime::NodeScript | HarnessRuntime::TsxScript => {
             if harness.runtime == HarnessRuntime::NodeScript {
@@ -1039,6 +1077,19 @@ async fn execute_owned_harness(
             unittest_launch_target(&host_artifact, &context.workspace_root);
         launch_cwd = unittest_cwd;
         args.push(unittest_target);
+    } else if harness.runtime == HarnessRuntime::DjangoRuntests {
+        launch_cwd = context.workspace_root.clone();
+        let label = django_runtests_label(&host_artifact, &context.workspace_root)
+            .unwrap_or_else(|| host_artifact.to_string_lossy().into_owned());
+        args.push(label.into());
+    } else if harness.runtime == HarnessRuntime::SympyTest {
+        launch_cwd = context.workspace_root.clone();
+        let rel = host_artifact
+            .strip_prefix(&context.workspace_root)
+            .ok()
+            .map(|path| path.as_os_str().to_os_string())
+            .unwrap_or_else(|| host_artifact.clone().into_os_string());
+        args.push(rel);
     } else {
         if harness.runtime == HarnessRuntime::Pytest {
             launch_cwd = pytest_launch_cwd(&host_artifact, &launch_cwd, &context.workspace_root);
@@ -1067,6 +1118,14 @@ async fn execute_owned_harness(
         // unless the host explicitly configured them so scientific Python
         // imports (OpenBLAS/NumPy/Pandas/SciPy) stay predictable in sandboxes.
         env.extend(python_thread_env_vars(|name| std::env::var(name).ok()));
+        if harness.runtime == HarnessRuntime::SympyTest
+            && std::env::var_os("PYTHONWARNINGS").is_none()
+        {
+            env.push((
+                "PYTHONWARNINGS".into(),
+                "ignore::UserWarning,ignore::SyntaxWarning".into(),
+            ));
+        }
     }
     let dependency_roots = context
         .dependency_roots

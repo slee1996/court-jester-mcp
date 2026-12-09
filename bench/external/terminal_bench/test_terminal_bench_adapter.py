@@ -91,6 +91,9 @@ class _FakeContainer:
         non_git_post_hashes: dict[str, str] | None = None,
         workspace_patches: list[bytes] | None = None,
         git_apply_exit_code: int = 0,
+        spec_repo_kind: str | None = None,
+        spec_file_content: str = "def test_issue_contract():\n    assert False\n",
+        spec_digests: list[str] | None = None,
     ) -> None:
         self.attrs = {"Config": {"WorkingDir": workdir}}
         self.arch = arch
@@ -120,9 +123,13 @@ class _FakeContainer:
         self.non_git_post_hashes = dict(non_git_post_hashes or {})
         self.workspace_patches = list(workspace_patches or [])
         self.git_apply_exit_code = int(git_apply_exit_code)
+        self.spec_repo_kind = spec_repo_kind
+        self.spec_file_content = spec_file_content
+        self.spec_digests = list(spec_digests) if spec_digests is not None else ["sha_a0", "sha_a0"]
 
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self.copied_files: list[tuple[str, str]] = []
+        self.removed_paths: list[str] = []
         self.auth_exists = False
         self.cj_flavor = "none"
         self.codex_call_count = 0
@@ -156,6 +163,8 @@ class _FakeContainer:
             return _FakeExecResult(0, (("\n".join(lines) + "\n").encode(), b""))
 
         if inner and inner[0] in {"chmod", "chown", "rm"}:
+            if inner[0] == "rm":
+                self.removed_paths.extend(inner[1:])
             if (
                 self.fail_chmod_auth
                 and inner[0] == "chmod"
@@ -171,6 +180,19 @@ class _FakeContainer:
                 return _FakeExecResult(0, (None, None))
             if script.startswith("[ ! -e ") and ".codex/auth.json" in script:
                 return _FakeExecResult(0 if not self.auth_exists else 1, (None, None))
+            if "tests/runtests.py" in script and "bin/test" in script:
+                if self.spec_repo_kind == "django":
+                    return _FakeExecResult(0, (b"DJANGO\n", b""))
+                if self.spec_repo_kind == "sympy":
+                    return _FakeExecResult(0, (b"SYMPY\n", b""))
+                return _FakeExecResult(0, (b"", b""))
+            if "/tmp/.cj_spec_chk" in script:
+                digest = self.spec_digests.pop(0) if len(self.spec_digests) > 1 else (self.spec_digests[0] if self.spec_digests else "sha_a0")
+                return _FakeExecResult(0, ((digest + "\n").encode(), b""))
+            if "if [ -s " in script and "then cat " in script:
+                if self.spec_file_content:
+                    return _FakeExecResult(0, (self.spec_file_content.encode(), b""))
+                return _FakeExecResult(1, (b"", b""))
             if "diff --no-ext-diff" in script and "/tmp/.cj_diff_" in script:
                 return _FakeExecResult(0, (None, None))
             if "diff -u -L" in script and "/tmp/.cj_diff_" in script:
@@ -2235,6 +2257,350 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             )
             self.assertIn("return x + 1", (repo / "mod.py").read_text(encoding="utf-8"))
             self.assertTrue((repo / "new_test.py").is_file())
+
+    def test_spec_oracle_helpers_decisions_authoring_errors_and_prompt_formatting(
+        self,
+    ) -> None:
+        from bench.external.terminal_bench.spec_oracle import (
+            choose_spec_oracle_relpath,
+            decide_spec_oracle_action,
+            extract_spec_test_outcome,
+            format_spec_oracle_repair_prompt,
+            is_likely_spec_authoring_error,
+        )
+
+        self.assertEqual(
+            choose_spec_oracle_relpath(has_django_runtests=True, has_sympy_bin_test=False),
+            ("tests/cj_spec_oracle/test_spec.py", ["tests/cj_spec_oracle"]),
+        )
+        self.assertEqual(
+            choose_spec_oracle_relpath(has_django_runtests=False, has_sympy_bin_test=True),
+            ("sympy/test_cj_spec_oracle.py", ["sympy/test_cj_spec_oracle.py"]),
+        )
+        self.assertEqual(
+            choose_spec_oracle_relpath(has_django_runtests=False, has_sympy_bin_test=False),
+            ("test_cj_spec_oracle.py", ["test_cj_spec_oracle.py"]),
+        )
+
+        # All 5 decision branches
+        self.assertEqual(
+            decide_spec_oracle_action(
+                attempt0_verdict="pass",
+                attempt0_has_assertion_failure=False,
+                base_verdict=None,
+                base_has_assertion_failure=False,
+            ),
+            (False, "spec_passed_attempt0"),
+        )
+        self.assertEqual(
+            decide_spec_oracle_action(
+                attempt0_verdict="inconclusive",
+                attempt0_has_assertion_failure=False,
+                base_verdict=None,
+                base_has_assertion_failure=False,
+            ),
+            (False, "spec_inconclusive_attempt0"),
+        )
+        self.assertEqual(
+            decide_spec_oracle_action(
+                attempt0_verdict="fail",
+                attempt0_has_assertion_failure=True,
+                base_verdict="pass",
+                base_has_assertion_failure=False,
+            ),
+            (True, "spec_regression_vs_base"),
+        )
+        self.assertEqual(
+            decide_spec_oracle_action(
+                attempt0_verdict="fail",
+                attempt0_has_assertion_failure=True,
+                base_verdict="fail",
+                base_has_assertion_failure=True,
+            ),
+            (True, "spec_repro_still_failing"),
+        )
+        self.assertEqual(
+            decide_spec_oracle_action(
+                attempt0_verdict="fail",
+                attempt0_has_assertion_failure=True,
+                base_verdict="inconclusive",
+                base_has_assertion_failure=False,
+            ),
+            (False, "spec_invalid_on_base"),
+        )
+
+        # Spec authoring error detection (missing fixture, NameError in spec vs real AssertionError)
+        self.assertTrue(
+            is_likely_spec_authoring_error(
+                "E       fixture 'nonexistent' not found", "test_cj_spec_oracle.py"
+            )
+        )
+        self.assertTrue(
+            is_likely_spec_authoring_error(
+                "test_cj_spec_oracle.py:7: NameError\nE   NameError: name 're' is not defined",
+                "test_cj_spec_oracle.py",
+            )
+        )
+        self.assertFalse(
+            is_likely_spec_authoring_error(
+                "test_cj_spec_oracle.py:7: AssertionError\nE   AssertionError: expected list",
+                "test_cj_spec_oracle.py",
+            )
+        )
+
+        # Passing `test` stage must report "pass" even when `coverage` stage is inconclusive
+        tests_only_pass = {
+            "schema_version": 3,
+            "verdict": "inconclusive",
+            "strength": "authoritative_tests",
+            "summary": {"functions_analyzed": 2},
+            "stages": [
+                {"name": "test", "status": "passed", "duration_ms": 20, "detail": {"assertion_failure": False}},
+                {"name": "coverage", "status": "inconclusive", "duration_ms": 0},
+            ],
+        }
+        v, assert_fail, _ = extract_spec_test_outcome(tests_only_pass, spec_relpath="test_cj_spec_oracle.py")
+        self.assertEqual((v, assert_fail), ("pass", False))
+
+        # Curly braces in issue/spec code must never raise formatting errors
+        prompt = format_spec_oracle_repair_prompt(
+            instruction="Handle regex `(foo{1,3})` and dict {'a': 1}",
+            spec_relpath="test_cj_spec_oracle.py",
+            spec_code="def test_it():\n    assert {'k': 1} == {'k': 2}\n",
+            failure_summary="AssertionError: {'k': 1} != {'k': 2}",
+            decision_reason="spec_repro_still_failing",
+        )
+        self.assertIn("(foo{1,3})", prompt)
+        self.assertIn("STILL FAILS on your current edit", prompt)
+
+    def _spec_test_report(
+        self,
+        *,
+        test_status: str,
+        assertion_failure: bool,
+        stdout: str = "",
+        non_target_blocking: bool = False,
+    ) -> dict[str, Any]:
+        verdict = {"passed": "pass", "failed": "fail", "inconclusive": "inconclusive"}[test_status]
+        return {
+            "schema_version": 3,
+            "verdict": verdict,
+            "strength": "authoritative_tests",
+            "summary": {"functions_analyzed": 1},
+            "stages": [
+                {
+                    "name": "test",
+                    "status": test_status,
+                    "duration_ms": 15,
+                    "detail": {
+                        "assertion_failure": assertion_failure,
+                        "non_target_blocking": non_target_blocking,
+                        "stdout": stdout,
+                    },
+                    "message": stdout if test_status != "passed" else None,
+                }
+            ],
+        }
+
+    def test_spec_oracle_repro_triggers_repair_reverifies_and_cleans_before_round2(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cj_dir, codex_dir, auth_path = _create_fake_host_bins(root)
+            log_dir = root / "agent-logs"
+
+            patch_a0 = b"diff --git a/pkg/arg.py b/pkg/arg.py\n+attempt0\n"
+            patch_final = b"diff --git a/pkg/arg.py b/pkg/arg.py\n+fixed\n"
+            container = _FakeContainer(
+                changed_git_files=["pkg/arg.py"],
+                verify_reports=[
+                    _sample_report("pass"),  # Round 1 repo verify (passes!)
+                    self._spec_test_report(
+                        test_status="failed",
+                        assertion_failure=True,
+                        stdout="test_cj_spec_oracle.py:4: AssertionError: expected list",
+                    ),  # Spec verify on Attempt 0 -> FAIL
+                    self._spec_test_report(
+                        test_status="failed",
+                        assertion_failure=True,
+                        stdout="test_cj_spec_oracle.py:4: AssertionError: base repro",
+                    ),  # Spec verify on base worktree -> FAIL (confirmed repro!)
+                    self._spec_test_report(
+                        test_status="passed",
+                        assertion_failure=False,
+                    ),  # Spec re-verify after repair -> PASS!
+                    _sample_report("pass"),  # Round 2 repo verify -> PASS!
+                ],
+                codex_outcomes=[
+                    (0, '{"type":"turn.completed","usage":{"input_tokens":400,"output_tokens":80}}\n', ""),  # Attempt 0
+                    (0, '{"type":"turn.completed","usage":{"input_tokens":150,"output_tokens":40}}\n', ""),  # Spec synth
+                    (0, '{"type":"turn.completed","usage":{"input_tokens":300,"output_tokens":60}}\n', ""),  # Repair
+                ],
+                workspace_patches=[patch_a0, patch_final],
+            )
+            session = _FakeSession(container)
+            agent = CourtJesterCodexAgent(
+                policy="repair-loop",
+                cj_bin_dir=cj_dir,
+                codex_bin_dir=codex_dir,
+                auth_path=auth_path,
+                verify_network_policy="allow",
+                spec_oracle=True,
+                save_attempt0_patch=True,
+            )
+            res = agent.perform_task("Return a list from regex splitter", session, logging_dir=log_dir)
+            self.assertEqual(res.failure_mode, FailureMode.NONE)
+            self.assertEqual(container.codex_call_count, 3)
+            self.assertEqual(container.verify_call_count, 5)
+            self.assertEqual(res.total_input_tokens, 850)
+            self.assertEqual(res.total_output_tokens, 180)
+
+            # Every court-jester verify invocation received --network allow
+            verify_cmds = [
+                cmd
+                for cmd, _ in container.calls
+                if "/usr/local/bin/court-jester" in cmd and "verify" in cmd
+            ]
+            self.assertEqual(len(verify_cmds), 5)
+            for vcmd in verify_cmds:
+                self.assertIn("--network", vcmd)
+                self.assertEqual(vcmd[vcmd.index("--network") + 1], "allow")
+
+            # Spec test file was removed BEFORE Round 2 verify and final.patch capture
+            self.assertIn("/testbed/test_cj_spec_oracle.py", container.removed_paths)
+            rm_idx = next(
+                idx
+                for idx, (cmd, _) in enumerate(container.calls)
+                if "rm" in cmd and "/testbed/test_cj_spec_oracle.py" in cmd
+            )
+            last_verify_idx = max(
+                idx
+                for idx, (cmd, _) in enumerate(container.calls)
+                if "/usr/local/bin/court-jester" in cmd and "verify" in cmd
+            )
+            self.assertLess(rm_idx, last_verify_idx)
+
+            # Telemetry and audit artifacts recorded accurately
+            self.assertTrue((log_dir / "spec_oracle_test.py").is_file())
+            tel = json.loads((log_dir / "cj_telemetry.json").read_text(encoding="utf-8"))
+            self.assertEqual(tel["verify_network_policy"], "allow")
+            self.assertTrue(tel["spec_oracle"])
+            self.assertEqual(tel["spec_oracle_decision"], "spec_repro_still_failing")
+            self.assertEqual(tel["spec_oracle_attempt0_verdict"], "fail")
+            self.assertEqual(tel["spec_oracle_base_verdict"], "fail")
+            self.assertEqual(tel["spec_oracle_final_verdict"], "pass")
+            self.assertTrue(tel["spec_oracle_triggered"])
+            self.assertTrue(tel["repaired_after_spec_oracle"])
+            self.assertEqual(tel["repair_trigger"], "spec_oracle")
+            self.assertTrue(tel["repair_changed_workspace"])
+            self.assertEqual(tel["tokens"]["spec_oracle_input"], 150)
+            self.assertEqual(tel["tokens"]["spec_oracle_output"], 40)
+
+    def test_spec_oracle_fails_closed_on_invalid_base_and_workspace_tampering(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cj_dir, codex_dir, auth_path = _create_fake_host_bins(root)
+
+            # Case A: Base validation returns inconclusive -> abstains (0 repair passes) & removes spec file
+            c_invalid = _FakeContainer(
+                changed_git_files=["django/db/models/query.py"],
+                spec_repo_kind="django",
+                verify_reports=[
+                    _sample_report("pass"),  # Round 1 repo verify
+                    self._spec_test_report(
+                        test_status="failed",
+                        assertion_failure=True,
+                        stdout="AssertionError: mismatch",
+                    ),  # Attempt 0 spec fail
+                    self._spec_test_report(
+                        test_status="inconclusive",
+                        assertion_failure=False,
+                        non_target_blocking=True,
+                        stdout="ModuleNotFoundError",
+                    ),  # Base commit inconclusive -> fail closed!
+                ],
+            )
+            agent_a = CourtJesterCodexAgent(
+                policy="repair-loop",
+                cj_bin_dir=cj_dir,
+                codex_bin_dir=codex_dir,
+                auth_path=auth_path,
+                spec_oracle=True,
+            )
+            agent_a.perform_task("Fix queryset", _FakeSession(c_invalid), logging_dir=root / "logs_a")
+            self.assertEqual(c_invalid.codex_call_count, 2)  # Attempt 0 + spec synth only (NO repair!)
+            self.assertIn("/testbed/tests/cj_spec_oracle", c_invalid.removed_paths)
+            tel_a = json.loads((root / "logs_a" / "cj_telemetry.json").read_text(encoding="utf-8"))
+            self.assertEqual(tel_a["spec_oracle_decision"], "spec_invalid_on_base")
+            self.assertEqual(tel_a["spec_oracle_relpath"], "tests/cj_spec_oracle/test_spec.py")
+            self.assertFalse(tel_a["spec_oracle_triggered"])
+            self.assertIsNone(tel_a["repair_trigger"])
+
+            # Case B: Spec synthesis modifies workspace outside spec file -> restores & fails closed
+            c_tamper = _FakeContainer(
+                changed_git_files=["sympy/printing/latex.py"],
+                spec_repo_kind="sympy",
+                spec_digests=["digest_before", "digest_tampered"],
+                verify_reports=[_sample_report("pass")],
+            )
+            agent_b = CourtJesterCodexAgent(
+                policy="repair-loop",
+                cj_bin_dir=cj_dir,
+                codex_bin_dir=codex_dir,
+                auth_path=auth_path,
+                spec_oracle=True,
+            )
+            agent_b.perform_task("Fix latex", _FakeSession(c_tamper), logging_dir=root / "logs_b")
+            self.assertEqual(c_tamper.codex_call_count, 2)
+            self.assertEqual(c_tamper.verify_call_count, 1)  # Never verified tampered workspace
+            self.assertIn("/testbed/sympy/test_cj_spec_oracle.py", c_tamper.removed_paths)
+            tel_b = json.loads((root / "logs_b" / "cj_telemetry.json").read_text(encoding="utf-8"))
+            self.assertEqual(tel_b["spec_oracle_decision"], "spec_modified_workspace")
+            self.assertFalse(tel_b["spec_oracle_triggered"])
+
+    def test_build_agent_kwargs_forwards_verify_network_and_spec_oracle(self) -> None:
+        kw_default = dict(
+            _build_agent_kwargs(
+                policy="repair-loop",
+                model_name="gpt-6.1-sol",
+                reasoning_effort="low",
+                cj_bin_dir="/tmp/cj",
+                codex_bin_dir="/tmp/codex",
+                auth_path="/tmp/auth.json",
+                attempt0_timeout_sec=360,
+                repair_timeout_sec=240,
+                verify_timeout_sec=45,
+                max_verify_files=5,
+                allow_musl_fallback=True,
+            )
+        )
+        self.assertNotIn("verify_network_policy", kw_default)
+        self.assertNotIn("spec_oracle", kw_default)
+
+        kw_enabled = dict(
+            _build_agent_kwargs(
+                policy="repair-loop",
+                model_name="gpt-6.1-sol",
+                reasoning_effort="low",
+                cj_bin_dir="/tmp/cj",
+                codex_bin_dir="/tmp/codex",
+                auth_path="/tmp/auth.json",
+                attempt0_timeout_sec=360,
+                repair_timeout_sec=240,
+                verify_timeout_sec=45,
+                max_verify_files=5,
+                allow_musl_fallback=True,
+                verify_network_policy="allow",
+                spec_oracle=True,
+                spec_oracle_timeout_sec=150,
+            )
+        )
+        self.assertEqual(kw_enabled["verify_network_policy"], "allow")
+        self.assertEqual(kw_enabled["spec_oracle"], "True")
+        self.assertEqual(kw_enabled["spec_oracle_timeout_sec"], "150")
 
 
 if __name__ == "__main__":
