@@ -12,6 +12,10 @@ use super::authoritative::{
 use super::report_text::{clipped_test_failure, sanitize_report_text};
 use super::{test_timeout, VerifyOptions};
 
+fn unqualified_function_name(name: &str) -> &str {
+    name.rsplit(['.', '#']).next().unwrap_or(name)
+}
+
 pub(super) fn test_quality_functions(
     analysis: &AnalysisResult,
     source_file: Option<&str>,
@@ -25,6 +29,32 @@ pub(super) fn test_quality_functions(
     } else {
         analysis.functions.clone()
     };
+    if diff_text.is_some() {
+        let non_nested = candidates
+            .into_iter()
+            .filter(|function| !function.is_nested)
+            .collect::<Vec<_>>();
+        let bound_keys = non_nested
+            .iter()
+            .filter(|function| function.invocation_target.is_some())
+            .map(|function| {
+                (
+                    function.line,
+                    unqualified_function_name(&function.name).to_string(),
+                )
+            })
+            .collect::<std::collections::HashSet<_>>();
+        return non_nested
+            .into_iter()
+            .filter(|function| {
+                function.invocation_target.is_some()
+                    || !bound_keys.contains(&(
+                        function.line,
+                        unqualified_function_name(&function.name).to_string(),
+                    ))
+            })
+            .collect();
+    }
     candidates
         .into_iter()
         .filter(|function| {
@@ -63,12 +93,18 @@ pub fn test_quality_candidate_count(
     }
     let functions = test_quality_functions(&analysis, source_file, diff);
     let required_functions = functions.iter().collect::<Vec<_>>();
-    test_quality::plan_mutations(
+    let changed_ranges = diff.map(|diff_text| {
+        source_file
+            .map(|path| diff::parse_changed_lines_for_file(diff_text, path))
+            .unwrap_or_else(|| diff::parse_changed_lines(diff_text))
+    });
+    test_quality::plan_mutations_prioritized(
         code,
         *language,
         source_mode,
         &required_functions,
         usize::MAX,
+        changed_ranges.as_deref(),
     )
     .map(|planned| planned.len())
 }
@@ -144,11 +180,34 @@ pub(super) async fn run_test_quality_stage(
         Ok(findings) => (findings, None),
         Err(error) => (Vec::new(), Some(sanitize_report_text(&error))),
     };
+    let mutation_functions: Vec<&FunctionInfo> = if opts.diff.is_some() && baseline.test_ok {
+        let entered = required_functions
+            .iter()
+            .copied()
+            .filter(|function| {
+                baseline
+                    .entered_surfaces
+                    .contains(&format!("{}:{}", function.name, function.line))
+            })
+            .collect::<Vec<_>>();
+        if entered.is_empty() {
+            required_functions.to_vec()
+        } else {
+            entered
+        }
+    } else {
+        required_functions.to_vec()
+    };
+    let required_covered = if opts.diff.is_some() {
+        baseline.covered_required > 0
+    } else {
+        baseline.covered_required == required_functions.len()
+    };
     let baseline_eligible = baseline.overlay.supported
         && baseline.test_ok
         && !baseline.has_non_target_blocker
-        && baseline.covered_required == required_functions.len()
-        && !required_functions.is_empty();
+        && required_covered
+        && !mutation_functions.is_empty();
     let unsupported_overlay_reason = (!baseline.overlay.supported).then(|| {
         baseline
             .overlay
@@ -156,13 +215,19 @@ pub(super) async fn run_test_quality_stage(
             .clone()
             .unwrap_or_else(|| "authoritative-test instrumentation is unsupported".into())
     });
+    let changed_ranges = opts.diff.map(|diff_text| {
+        candidate_source_file
+            .map(|path| diff::parse_changed_lines_for_file(diff_text, path))
+            .unwrap_or_else(|| diff::parse_changed_lines(diff_text))
+    });
     let planning_limit = if max_mutants == 0 { 1 } else { max_mutants };
-    let planned = match test_quality::plan_mutations(
+    let planned = match test_quality::plan_mutations_prioritized(
         code,
         *language,
         verification_context.candidate.target_source.mode,
-        required_functions,
+        &mutation_functions,
         planning_limit,
+        changed_ranges.as_deref(),
     ) {
         Ok(planned) => planned,
         Err(error) => {
@@ -317,7 +382,7 @@ pub(super) async fn run_test_quality_stage(
             code,
             &candidate,
             &verification_context.candidate.target_source,
-            required_functions,
+            &mutation_functions,
         ) {
             Ok(validated) => validated,
             Err(error) => {

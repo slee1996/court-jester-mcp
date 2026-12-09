@@ -1,0 +1,893 @@
+{
+  "schema_version": 1,
+  "manifest_id": "swebench_verified_50_v0.2.21",
+  "target_binary_version": "0.2.20+oracle-gap",
+  "created_date": "2026-12-09",
+  "selection_notes": {
+    "swebench_verified_pool_size": 500,
+    "selection_rule": "Stratified across all 12 swebench-verified repositories; includes the 8 v0.2.19 pilot tasks for continuity plus deterministic SHA-256-ordered tasks verified solely for native ARM64 Docker Hub image availability and 1-4 edited Python source files (zero outcome cherry-picking).",
+    "repo_counts": {
+      "astropy": 4,
+      "django": 16,
+      "matplotlib": 1,
+      "mwaskom": 1,
+      "pallets": 1,
+      "psf": 3,
+      "pydata": 0,
+      "pylint-dev": 4,
+      "pytest-dev": 5,
+      "scikit-learn": 3,
+      "sphinx-doc": 5,
+      "sympy": 7
+    },
+    "total_tasks": 50,
+    "evaluation_design": "Paired Attempt-0 fork: Codex Attempt 0 runs once per task, attempt0.patch is saved prior to Court Jester verification/repair, final.patch is graded by official Terminal-Bench tests, and attempt0.patch is replayed and graded by official Terminal-Bench tests via PatchReplayAgent whenever repair modifies the workspace."
+  },
+  "terminal_bench_core": [],
+  "swebench_verified": [
+    {
+      "task_id": "django__django-15252",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/db/migrations/executor.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-15252:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 backends.base.test_creation migrations.test_executor",
+      "in_v0_2_19_pilot": true,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-16661",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/contrib/admin/options.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-16661:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 modeladmin.tests",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-11066",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/contrib/contenttypes/management/__init__.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-11066:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 contenttypes_tests.test_operations",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-13590",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/db/models/sql/query.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-13590:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 expressions.tests",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-13786",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/db/migrations/operations/models.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-13786:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 migrations.test_optimizer",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-16662",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/db/migrations/writer.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-16662:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 migrations.test_writer",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-16429",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/utils/timesince.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-16429:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 utils_tests.test_timesince",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-12308",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/contrib/admin/utils.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-12308:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 admin_utils.tests",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-13023",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/db/models/fields/__init__.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-13023:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 model_fields.test_decimalfield",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-16100",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/contrib/admin/options.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-16100:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 admin_changelist.tests",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-16877",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/template/defaultfilters.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-16877:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 template_tests.filter_tests.test_escapeseq",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-15127",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/contrib/messages/apps.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-15127:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 messages_tests.base messages_tests.tests",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sympy__sympy-24661",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sympy/sympy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sympy/parsing/sympy_parser.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sympy_1776_sympy-24661:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/parsing/tests/test_sympy_parser.py",
+      "in_v0_2_19_pilot": true,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sympy/sympy, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sympy__sympy-24066",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sympy/sympy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sympy/physics/units/unitsystem.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sympy_1776_sympy-24066:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/physics/units/tests/test_quantities.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sympy/sympy, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sympy__sympy-19346",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sympy/sympy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sympy/printing/repr.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sympy_1776_sympy-19346:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/printing/tests/test_repr.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sympy/sympy, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sympy__sympy-13798",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sympy/sympy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sympy/printing/latex.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sympy_1776_sympy-13798:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/printing/tests/test_latex.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sympy/sympy, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sympy__sympy-14248",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sympy/sympy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 3,
+      "expected_files": [
+        "sympy/printing/latex.py",
+        "sympy/printing/pretty/pretty.py",
+        "sympy/printing/str.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sympy_1776_sympy-14248:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/printing/pretty/tests/test_pretty.py sympy/printing/tests/test_ccode.py sympy/printing/tests/test_fcode.py sympy/printing/tests/test_jscode.py sympy/printing/tests/test_julia.py sympy/printing/tests/test_latex.py sympy/printing/tests/test_octave.py sympy/printing/tests/test_rcode.py sympy/printing/tests/test_str.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sympy/sympy, 3 edited .py file(s))."
+    },
+    {
+      "task_id": "sympy__sympy-16886",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sympy/sympy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sympy/crypto/crypto.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sympy_1776_sympy-16886:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/crypto/tests/test_crypto.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sympy/sympy, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sympy__sympy-19783",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sympy/sympy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 2,
+      "expected_files": [
+        "sympy/physics/quantum/dagger.py",
+        "sympy/physics/quantum/operator.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sympy_1776_sympy-19783:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/physics/quantum/tests/test_dagger.py sympy/physics/quantum/tests/test_operator.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sympy/sympy, 2 edited .py file(s))."
+    },
+    {
+      "task_id": "sphinx-doc__sphinx-11445",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sphinx-doc/sphinx",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sphinx/util/rst.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sphinx-doc_1776_sphinx-11445:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "tox --current-env -epy39 -v -- tests/test_util_rst.py",
+      "in_v0_2_19_pilot": true,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sphinx-doc/sphinx, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sphinx-doc__sphinx-8265",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sphinx-doc/sphinx",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sphinx/pycode/ast.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sphinx-doc_1776_sphinx-8265:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "tox --current-env -epy39 -v -- tests/test_pycode_ast.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sphinx-doc/sphinx, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sphinx-doc__sphinx-9698",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sphinx-doc/sphinx",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sphinx/domains/python.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sphinx-doc_1776_sphinx-9698:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "tox --current-env -epy39 -v -- tests/test_domain_py.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sphinx-doc/sphinx, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sphinx-doc__sphinx-10614",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sphinx-doc/sphinx",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sphinx/ext/inheritance_diagram.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sphinx-doc_1776_sphinx-10614:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "tox --current-env -epy39 -v -- tests/roots/test-ext-inheritance_diagram/conf.py tests/roots/test-ext-inheritance_diagram/index.rst tests/roots/test-ext-inheritance_diagram/subdir/index.rst tests/roots/test-ext-inheritance_diagram/subdir/other.py tests/roots/test-ext-inheritance_diagram/test.py tests/test_ext_inheritance_diagram.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sphinx-doc/sphinx, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "sphinx-doc__sphinx-9230",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sphinx-doc/sphinx",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sphinx/util/docfields.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sphinx-doc_1776_sphinx-9230:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "tox --current-env -epy39 -v -- tests/test_domain_py.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (sphinx-doc/sphinx, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "matplotlib__matplotlib-20676",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "matplotlib/matplotlib",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "lib/matplotlib/widgets.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.matplotlib_1776_matplotlib-20676:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA lib/matplotlib/tests/test_widgets.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (matplotlib/matplotlib, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "scikit-learn__scikit-learn-25102",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "scikit-learn/scikit-learn",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 2,
+      "expected_files": [
+        "sklearn/base.py",
+        "sklearn/feature_selection/_base.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.scikit-learn_1776_scikit-learn-25102:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA sklearn/feature_selection/tests/test_base.py sklearn/feature_selection/tests/test_feature_select.py",
+      "in_v0_2_19_pilot": true,
+      "rationale": "Stratified native-ARM64 swebench-verified task (scikit-learn/scikit-learn, 2 edited .py file(s))."
+    },
+    {
+      "task_id": "scikit-learn__scikit-learn-25747",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "scikit-learn/scikit-learn",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sklearn/utils/_set_output.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.scikit-learn_1776_scikit-learn-25747:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA sklearn/utils/tests/test_set_output.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (scikit-learn/scikit-learn, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "scikit-learn__scikit-learn-25973",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "scikit-learn/scikit-learn",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sklearn/feature_selection/_sequential.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.scikit-learn_1776_scikit-learn-25973:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA sklearn/feature_selection/tests/test_sequential.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (scikit-learn/scikit-learn, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "astropy__astropy-13236",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "astropy/astropy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "astropy/table/table.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.astropy_1776_astropy-13236:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA astropy/table/tests/test_mixin.py astropy/table/tests/test_table.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (astropy/astropy, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "astropy__astropy-14995",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "astropy/astropy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "astropy/nddata/mixins/ndarithmetic.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.astropy_1776_astropy-14995:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA astropy/nddata/mixins/tests/test_ndarithmetic.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (astropy/astropy, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "astropy__astropy-14309",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "astropy/astropy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "astropy/io/fits/connect.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.astropy_1776_astropy-14309:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA astropy/io/fits/tests/test_connect.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (astropy/astropy, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "astropy__astropy-13398",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "astropy/astropy",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 4,
+      "expected_files": [
+        "astropy/coordinates/builtin_frames/__init__.py",
+        "astropy/coordinates/builtin_frames/intermediate_rotation_transforms.py",
+        "astropy/coordinates/builtin_frames/itrs.py",
+        "astropy/coordinates/builtin_frames/itrs_observed_transforms.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.astropy_1776_astropy-13398:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA astropy/coordinates/tests/test_intermediate_transformations.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (astropy/astropy, 4 edited .py file(s))."
+    },
+    {
+      "task_id": "pytest-dev__pytest-10356",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pytest-dev/pytest",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "src/_pytest/mark/structures.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pytest-dev_1776_pytest-10356:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA testing/test_mark.py",
+      "in_v0_2_19_pilot": true,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pytest-dev/pytest, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "pytest-dev__pytest-5787",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pytest-dev/pytest",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "src/_pytest/reports.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pytest-dev_1776_pytest-5787:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA testing/code/test_code.py testing/code/test_excinfo.py testing/conftest.py testing/test_reports.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pytest-dev/pytest, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "pytest-dev__pytest-5840",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pytest-dev/pytest",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 2,
+      "expected_files": [
+        "src/_pytest/config/__init__.py",
+        "src/_pytest/pathlib.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pytest-dev_1776_pytest-5840:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA testing/test_conftest.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pytest-dev/pytest, 2 edited .py file(s))."
+    },
+    {
+      "task_id": "pylint-dev__pylint-8898",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pylint-dev/pylint",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 3,
+      "expected_files": [
+        "pylint/config/argument.py",
+        "pylint/utils/__init__.py",
+        "pylint/utils/utils.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pylint-dev_1776_pylint-8898:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA tests/config/test_config.py",
+      "in_v0_2_19_pilot": true,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pylint-dev/pylint, 3 edited .py file(s))."
+    },
+    {
+      "task_id": "pylint-dev__pylint-6528",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pylint-dev/pylint",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 2,
+      "expected_files": [
+        "pylint/lint/expand_modules.py",
+        "pylint/lint/pylinter.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pylint-dev_1776_pylint-6528:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA tests/lint/unittest_lint.py tests/regrtest_data/directory/ignored_subdirectory/failing.py tests/test_self.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pylint-dev/pylint, 2 edited .py file(s))."
+    },
+    {
+      "task_id": "psf__requests-6028",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "psf/requests",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "requests/utils.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.psf_1776_requests-6028:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA tests/test_utils.py",
+      "in_v0_2_19_pilot": true,
+      "rationale": "Stratified native-ARM64 swebench-verified task (psf/requests, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "mwaskom__seaborn-3069",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "mwaskom/seaborn",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "seaborn/_core/plot.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.mwaskom_1776_seaborn-3069:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest --no-header -rA tests/_core/test_plot.py",
+      "in_v0_2_19_pilot": true,
+      "rationale": "Stratified native-ARM64 swebench-verified task (mwaskom/seaborn, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "pallets__flask-5014",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pallets/flask",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "src/flask/blueprints.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pallets_1776_flask-5014:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA tests/test_blueprints.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pallets/flask, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "psf__requests-1766",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "psf/requests",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "requests/auth.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.psf_1776_requests-1766:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA test_requests.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (psf/requests, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "psf__requests-1724",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "psf/requests",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "requests/sessions.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.psf_1776_requests-1724:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA test_requests.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (psf/requests, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "pylint-dev__pylint-4661",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pylint-dev/pylint",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "pylint/config/__init__.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pylint-dev_1776_pylint-4661:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA tests/lint/unittest_lint.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pylint-dev/pylint, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "pylint-dev__pylint-4551",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pylint-dev/pylint",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 4,
+      "expected_files": [
+        "pylint/pyreverse/diagrams.py",
+        "pylint/pyreverse/inspector.py",
+        "pylint/pyreverse/utils.py",
+        "pylint/pyreverse/writer.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pylint-dev_1776_pylint-4551:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA tests/unittest_pyreverse_writer.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pylint-dev/pylint, 4 edited .py file(s))."
+    },
+    {
+      "task_id": "pytest-dev__pytest-5631",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pytest-dev/pytest",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "src/_pytest/compat.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pytest-dev_1776_pytest-5631:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA testing/python/integration.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pytest-dev/pytest, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "pytest-dev__pytest-10081",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pytest-dev/pytest",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "src/_pytest/unittest.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pytest-dev_1776_pytest-10081:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "pytest -rA testing/test_unittest.py",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (pytest-dev/pytest, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-13513",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/views/debug.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-13513:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 view_tests.tests.test_debug",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-13028",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/db/models/sql/query.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-13028:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 queries.models queries.tests",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-12143",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/contrib/admin/options.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-12143:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 admin_changelist.tests",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    },
+    {
+      "task_id": "django__django-15987",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "difficulty": "hard",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/core/management/commands/loaddata.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-15987:latest",
+      "docker_platform": "linux/arm64",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 fixtures_regress.tests",
+      "in_v0_2_19_pilot": false,
+      "rationale": "Stratified native-ARM64 swebench-verified task (django/django, 1 edited .py file(s))."
+    }
+  ]
+}

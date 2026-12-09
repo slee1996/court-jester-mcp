@@ -406,6 +406,17 @@ pub fn plan_mutations(
     functions: &[&FunctionInfo],
     max_mutants: usize,
 ) -> Result<Vec<MutationCandidate>, String> {
+    plan_mutations_prioritized(code, language, source_mode, functions, max_mutants, None)
+}
+
+pub fn plan_mutations_prioritized(
+    code: &str,
+    language: Language,
+    source_mode: SourceMode,
+    functions: &[&FunctionInfo],
+    max_mutants: usize,
+    changed_lines: Option<&[crate::tools::diff::ChangedRange]>,
+) -> Result<Vec<MutationCandidate>, String> {
     if functions.is_empty() || max_mutants == 0 {
         return Ok(Vec::new());
     }
@@ -420,6 +431,13 @@ pub fn plan_mutations(
     collect_callable_surfaces(tree.root_node(), code.as_bytes(), functions, &mut surfaces);
     let mut candidates = Vec::new();
     collect_mutations(tree.root_node(), code, language, &surfaces, &mut candidates);
+    let is_changed_line = |line: usize| -> bool {
+        changed_lines.is_some_and(|ranges| {
+            ranges
+                .iter()
+                .any(|range| line >= range.start_line && line <= range.end_line)
+        })
+    };
     candidates.sort_by(|left, right| {
         left.start_byte
             .cmp(&right.start_byte)
@@ -436,6 +454,14 @@ pub fn plan_mutations(
             .and_then(|mutated| parser.parse(&mutated, None))
             .is_some_and(|tree| !tree.root_node().has_error())
     });
+    if changed_lines.is_some_and(|ranges| !ranges.is_empty()) {
+        candidates.sort_by(|left, right| {
+            (!is_changed_line(left.line))
+                .cmp(&!is_changed_line(right.line))
+                .then_with(|| left.start_byte.cmp(&right.start_byte))
+                .then_with(|| left.operator.cmp(&right.operator))
+        });
+    }
 
     let mut by_surface = BTreeMap::<String, VecDeque<MutationCandidate>>::new();
     for candidate in candidates {

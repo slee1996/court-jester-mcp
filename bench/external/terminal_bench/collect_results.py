@@ -404,11 +404,14 @@ def load_run_directory(
         test_stdout_path = str(post_test_pane) if post_test_pane.is_file() else None
 
         timings_ms = tel.get("timings_ms") if isinstance(tel.get("timings_ms"), dict) else {}
-        agent_wall_ms = _parse_iso_ms(
-            raw.get("agent_started_at"), raw.get("agent_ended_at")
-        )
-        if agent_wall_ms is None and isinstance(timings_ms.get("total_ms"), (int, float)):
+        if tel.get("paired_replay") and isinstance(timings_ms.get("total_ms"), (int, float)):
             agent_wall_ms = int(timings_ms["total_ms"])
+        else:
+            agent_wall_ms = _parse_iso_ms(
+                raw.get("agent_started_at"), raw.get("agent_ended_at")
+            )
+            if agent_wall_ms is None and isinstance(timings_ms.get("total_ms"), (int, float)):
+                agent_wall_ms = int(timings_ms["total_ms"])
 
         trial_wall_ms = _parse_iso_ms(
             raw.get("trial_started_at"), raw.get("trial_ended_at")

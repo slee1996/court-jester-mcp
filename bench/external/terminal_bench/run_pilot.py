@@ -102,6 +102,7 @@ def _build_agent_kwargs(
     allow_musl_fallback: bool,
     test_quality_mutants: int = 0,
     repair_on_survived_mutants: bool = False,
+    save_attempt0_patch: bool = False,
 ) -> list[tuple[str, str]]:
     pairs = [
         ("policy", policy),
@@ -120,6 +121,8 @@ def _build_agent_kwargs(
         pairs.append(("test_quality_mutants", str(int(test_quality_mutants))))
     if repair_on_survived_mutants:
         pairs.append(("repair_on_survived_mutants", "True"))
+    if save_attempt0_patch:
+        pairs.append(("save_attempt0_patch", "True"))
     for key, val in pairs:
         if "=" in key or "=" in val:
             raise ValueError(
@@ -332,6 +335,7 @@ def build_pilot_plan(args: argparse.Namespace) -> dict[str, Any]:
                 allow_musl_fallback=args.allow_musl_fallback,
                 test_quality_mutants=args.test_quality_mutants,
                 repair_on_survived_mutants=args.repair_on_survived_mutants,
+                save_attempt0_patch=args.save_attempt0_patch,
             )
             argv = build_tb_command(
                 tb_bin=tb_bin,
@@ -539,6 +543,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Opt-in: trigger a targeted test/code hardening pass when tests pass yet behavior-sensitive mutants survive",
+    )
+    parser.add_argument(
+        "--save-attempt0-patch",
+        action="store_true",
+        default=False,
+        help="Save attempt0.patch (before verify/repair) and final.patch (after repair) in agent-logs for paired Attempt-0 fork grading",
     )
     parser.add_argument(
         "--no-rebuild",

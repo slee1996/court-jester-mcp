@@ -192,13 +192,26 @@ pub(super) fn instrument_source_for_surfaces(
         }
         match language {
             Language::Python if body.kind() == "block" => {
-                let offset = body.start_byte();
+                let offset = if body.named_child_count() >= 2
+                    && body.named_child(0).is_some_and(|first| {
+                        first.kind() == "expression_statement"
+                            && first.named_child_count() == 1
+                            && first.named_child(0).is_some_and(|child| {
+                                matches!(child.kind(), "string" | "concatenated_string")
+                            })
+                    }) {
+                    body.named_child(1)
+                        .map(|second| second.start_byte())
+                        .unwrap_or_else(|| body.start_byte())
+                } else {
+                    body.start_byte()
+                };
                 let line_start = code[..offset]
                     .rfind('\n')
                     .map(|index| index + 1)
                     .unwrap_or(0);
                 let indent = &code[line_start..offset];
-                let event = format!("print(_cj_json.dumps({{'event': 'target_entered', 'surface_id': '{}'}}), file=_cj_sys.stderr)", target.surface_id);
+                let event = format!("print('\\n' + _cj_json.dumps({{'event': 'target_entered', 'surface_id': '{}'}}), file=_cj_sys.stderr, flush=True)", target.surface_id);
                 let event = if let Some(receiver) = target.receiver {
                     let first = callable
                         .child_by_field_name("parameters")

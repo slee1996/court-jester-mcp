@@ -15,7 +15,11 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from bench.external.terminal_bench import CourtJesterCodexAgent, VALID_POLICIES
+from bench.external.terminal_bench import (
+    CourtJesterCodexAgent,
+    PatchReplayAgent,
+    VALID_POLICIES,
+)
 from bench.external.terminal_bench.cj_codex_agent import (
     ExecOutcome,
     FailureMode,
@@ -24,6 +28,7 @@ from bench.external.terminal_bench.cj_codex_agent import (
     _exec,
     _parse_codex_jsonl_usage,
     _redact_secrets,
+    _sibling_test_candidates,
     _summarize_verify_report,
     extract_survived_mutants,
     is_eligible_source_file,
@@ -84,6 +89,8 @@ class _FakeContainer:
         file_hashes_seq: dict[str, list[str]] | None = None,
         non_git_pre_hashes: dict[str, str] | None = None,
         non_git_post_hashes: dict[str, str] | None = None,
+        workspace_patches: list[bytes] | None = None,
+        git_apply_exit_code: int = 0,
     ) -> None:
         self.attrs = {"Config": {"WorkingDir": workdir}}
         self.arch = arch
@@ -111,6 +118,8 @@ class _FakeContainer:
         }
         self.non_git_pre_hashes = dict(non_git_pre_hashes or {})
         self.non_git_post_hashes = dict(non_git_post_hashes or {})
+        self.workspace_patches = list(workspace_patches or [])
+        self.git_apply_exit_code = int(git_apply_exit_code)
 
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self.copied_files: list[tuple[str, str]] = []
@@ -166,6 +175,18 @@ class _FakeContainer:
                 return _FakeExecResult(0, (None, None))
             if "diff -u -L" in script and "/tmp/.cj_diff_" in script:
                 return _FakeExecResult(0, (None, None))
+            if "/tmp/.cj_patch_idx" in script and "base64" in script:
+                import base64 as _b64
+
+                raw = self.workspace_patches.pop(0) if self.workspace_patches else b""
+                return _FakeExecResult(0, (_b64.b64encode(raw) + b"\n", b""))
+            if "apply --binary /tmp/.cj_replay.patch" in script:
+                if self.git_apply_exit_code != 0:
+                    return _FakeExecResult(
+                        self.git_apply_exit_code,
+                        (b"", b"error: patch does not apply\n"),
+                    )
+                return _FakeExecResult(0, (b"", b""))
             if "sha256sum" in script:
                 for rel, seq in self.file_hashes_seq.items():
                     if rel in script:
@@ -1990,6 +2011,230 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             )
             self.assertIn("File: src/rate.py (test: tests/test_rate.py)", formatted)
             self.assertIn("Survived mutant in parse_rate (line 14, comparison_boundary)", formatted)
+
+    def test_select_changed_test_file_matches_shared_package_dir_and_single_source_fallback(
+        self,
+    ) -> None:
+        # pylint-8898 regression: editing 2 test files under tests/config/ must still match
+        # pylint/config/argument.py via shared package segment `config`.
+        matched = select_changed_test_file_for_source(
+            "pylint/config/argument.py",
+            "python",
+            [
+                "pylint/config/argument.py",
+                "tests/config/test_argparse_config.py",
+                "tests/config/test_config.py",
+            ],
+            eligible_source_count=1,
+        )
+        self.assertEqual(matched, "tests/config/test_config.py")
+
+        # Single eligible source file fallback even when test dir doesn't overlap.
+        fallback = select_changed_test_file_for_source(
+            "pkg/core.py",
+            "python",
+            ["pkg/core.py", "tests/test_alpha.py", "tests/test_beta.py"],
+            eligible_source_count=1,
+        )
+        self.assertEqual(fallback, "tests/test_beta.py")
+
+        # Trailing package suffixes for sibling discovery (e.g. Django layout)
+        siblings = _sibling_test_candidates("django/db/migrations/recorder.py", "python")
+        self.assertIn("tests/db/migrations/test_recorder.py", siblings)
+        self.assertIn("tests/migrations/test_recorder.py", siblings)
+
+    def test_save_attempt0_patch_records_repair_changed_workspace_and_writes_patches(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cj_dir, codex_dir, auth_path = _create_fake_host_bins(root)
+            log_dir = root / "agent-logs"
+
+            patch_a0 = b"diff --git a/src/rate.py b/src/rate.py\n+attempt0\n"
+            patch_final = b"diff --git a/src/rate.py b/src/rate.py\n+repaired\n"
+            container = _FakeContainer(
+                changed_git_files=["src/rate.py", "tests/test_rate.py"],
+                verify_reports=[
+                    self._report_with_mutants(survived=1, killed=1),
+                    self._report_with_mutants(survived=0, killed=2),
+                ],
+                workspace_patches=[patch_a0, patch_final],
+            )
+            session = _FakeSession(container)
+            agent = CourtJesterCodexAgent(
+                policy="repair-loop",
+                cj_bin_dir=cj_dir,
+                codex_bin_dir=codex_dir,
+                auth_path=auth_path,
+                test_quality_mutants=4,
+                repair_on_survived_mutants=True,
+                save_attempt0_patch=True,
+            )
+            res = agent.perform_task("Fix rate", session, logging_dir=log_dir)
+            self.assertEqual(res.failure_mode, FailureMode.NONE)
+            self.assertEqual((log_dir / "attempt0.patch").read_bytes(), patch_a0)
+            self.assertEqual((log_dir / "final.patch").read_bytes(), patch_final)
+
+            telemetry = json.loads((log_dir / "cj_telemetry.json").read_text(encoding="utf-8"))
+            self.assertTrue(telemetry["save_attempt0_patch"])
+            self.assertTrue(telemetry["repair_changed_workspace"])
+            self.assertEqual(
+                telemetry["attempt0_patch_sha256"], hashlib.sha256(patch_a0).hexdigest()
+            )
+            self.assertEqual(
+                telemetry["final_patch_sha256"], hashlib.sha256(patch_final).hexdigest()
+            )
+
+    def test_patch_replay_agent_replays_patch_and_fails_closed_on_apply_error(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            patch_file = root / "attempt0.patch"
+            patch_bytes = b"diff --git a/a.py b/a.py\n+fixed\n"
+            patch_file.write_bytes(patch_bytes)
+
+            ok_log = root / "ok-logs"
+            ok_container = _FakeContainer(git_apply_exit_code=0)
+            ok_session = _FakeSession(ok_container)
+            replay = PatchReplayAgent(
+                patch_path=patch_file,
+                source_run_id="run-1",
+                attempt0_input_tokens=1234,
+                attempt0_output_tokens=56,
+                attempt0_duration_ms=4200,
+            )
+            res = replay.perform_task("ignored", ok_session, logging_dir=ok_log)
+            self.assertEqual(res.failure_mode, FailureMode.NONE)
+            self.assertEqual(res.total_input_tokens, 1234)
+            self.assertEqual(res.total_output_tokens, 56)
+            tel = json.loads((ok_log / "cj_telemetry.json").read_text(encoding="utf-8"))
+            self.assertEqual(tel["policy"], "baseline")
+            self.assertTrue(tel["paired_replay"])
+            self.assertEqual(tel["apply_exit_code"], 0)
+            self.assertEqual(
+                tel["replayed_patch_sha256"], hashlib.sha256(patch_bytes).hexdigest()
+            )
+
+            bad_log = root / "bad-logs"
+            bad_container = _FakeContainer(git_apply_exit_code=1)
+            bad_session = _FakeSession(bad_container)
+            bad_res = replay.perform_task("ignored", bad_session, logging_dir=bad_log)
+            self.assertEqual(bad_res.failure_mode, FailureMode.UNKNOWN_AGENT_ERROR)
+            bad_tel = json.loads((bad_log / "cj_telemetry.json").read_text(encoding="utf-8"))
+            self.assertEqual(bad_tel["apply_exit_code"], 1)
+
+    def test_materialize_identical_baseline_and_collect_paired_results(self) -> None:
+        from bench.external.terminal_bench.run_paired_fork import (
+            materialize_identical_baseline_run,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            repair_dir = out / "paired__demo-1__swebench-verified__repair-loop"
+            baseline_dir = out / "paired__demo-1__swebench-verified__baseline"
+            task_id = "pylint-dev__pylint-8898"
+            trial_name = f"{task_id}.1-of-1.{repair_dir.name}"
+            (repair_dir / task_id / trial_name / "agent-logs").mkdir(parents=True)
+
+            repair_top = {
+                "results": [
+                    {
+                        "task_id": task_id,
+                        "trial_name": trial_name,
+                        "is_resolved": True,
+                        "failure_mode": "none",
+                        "total_input_tokens": 500,
+                        "total_output_tokens": 100,
+                        "agent_started_at": "2026-12-09T17:00:00+00:00",
+                        "agent_ended_at": "2026-12-09T17:01:00+00:00",
+                    }
+                ]
+            }
+            repair_tel = {
+                "schema_version": 1,
+                "policy": "repair-loop",
+                "model_name": "gpt-6.1-sol",
+                "reasoning_effort": "low",
+                "container_arch": "arm64",
+                "container_workdir": "/testbed",
+                "attempt0_patch_sha256": "abc123",
+                "auth_cleaned": True,
+                "tokens": {
+                    "attempt0_input": 400,
+                    "attempt0_output": 80,
+                    "total_input_tokens": 500,
+                    "total_output_tokens": 100,
+                },
+                "timings_ms": {"attempt0_ms": 45000, "total_ms": 60000},
+                "failure_mode": "none",
+            }
+            (repair_dir / "results.json").write_text(json.dumps(repair_top), encoding="utf-8")
+            (repair_dir / task_id / trial_name / "agent-logs" / "cj_telemetry.json").write_text(
+                json.dumps(repair_tel), encoding="utf-8"
+            )
+
+            materialize_identical_baseline_run(
+                repair_run_dir=repair_dir,
+                baseline_run_dir=baseline_dir,
+                baseline_run_id=baseline_dir.name,
+                task_id=task_id,
+                repair_top_results=repair_top,
+                repair_telemetry=repair_tel,
+            )
+
+            collected = collect_pilot_results(pilot_dir=out)
+            paired = collected["pooled"]["paired_all"]["repair_loop_vs_baseline"]
+            self.assertEqual(paired["eligible"], 1)
+            self.assertEqual(paired["n11"], 1)
+            self.assertEqual(paired["n01"], 0)
+            self.assertEqual(paired["n10"], 0)
+            self.assertEqual(paired["median_added_agent_wall_clock_ms"], 15000.0)
+            self.assertEqual(paired["median_token_delta"], 120.0)
+
+    def test_real_git_patch_capture_and_apply_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            (repo / "mod.py").write_text("def f(x):\n    return x\n", encoding="utf-8")
+            subprocess.run(["git", "add", "mod.py"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+            base_commit = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+
+            # Modify tracked file + add new untracked file
+            (repo / "mod.py").write_text("def f(x):\n    return x + 1\n", encoding="utf-8")
+            (repo / "new_test.py").write_text("assert True\n", encoding="utf-8")
+
+            tmp_idx = Path(tmp) / ".cj_patch_idx"
+            env = dict(os.environ, GIT_INDEX_FILE=str(tmp_idx))
+            subprocess.run(["git", "read-tree", base_commit], cwd=repo, env=env, check=True)
+            subprocess.run(["git", "add", "-A", "--", "."], cwd=repo, env=env, check=True)
+            patch_bytes = subprocess.check_output(
+                ["git", "diff", "--cached", "--binary", "--no-ext-diff", "--no-color", base_commit],
+                cwd=repo,
+                env=env,
+            )
+            self.assertTrue(patch_bytes.strip())
+
+            # Reset repo to clean HEAD and replay with exact PatchReplayAgent flags
+            subprocess.run(["git", "checkout", "--", "mod.py"], cwd=repo, check=True)
+            (repo / "new_test.py").unlink()
+            patch_file = Path(tmp) / "attempt0.patch"
+            patch_file.write_bytes(patch_bytes)
+            subprocess.run(
+                ["git", "apply", "--binary", str(patch_file)],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+            )
+            self.assertIn("return x + 1", (repo / "mod.py").read_text(encoding="utf-8"))
+            self.assertTrue((repo / "new_test.py").is_file())
 
 
 if __name__ == "__main__":

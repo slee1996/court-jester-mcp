@@ -12165,3 +12165,215 @@ async fn python_sibling_test_literal_constructor_receiver_harvests_and_fuzzes_me
         "{clean_report:#?}"
     );
 }
+
+#[tokio::test]
+async fn diff_scoped_test_quality_mutates_python_class_method_and_private_helper_and_preserves_docstring(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let source_path = dir.path().join("parser.py");
+    let test_path = dir.path().join("test_parser.py");
+    let source_code = concat!(
+        "class ThresholdGate:\n",
+        "    def __init__(self, conn):\n",
+        "        self.conn = conn\n",
+        "\n",
+        "    def allows(self, score):\n",
+        "        \"\"\"Return whether score meets the cutoff.\"\"\"\n",
+        "        return _meets_cutoff(score, self.conn[\"cutoff\"])\n",
+        "\n",
+        "def _meets_cutoff(score, cutoff):\n",
+        "    \"\"\"Internal cutoff check.\"\"\"\n",
+        "    return score >= cutoff\n",
+    );
+    let test_code = concat!(
+        "import unittest\n",
+        "from parser import ThresholdGate, _meets_cutoff\n",
+        "\n",
+        "class TestGate(unittest.TestCase):\n",
+        "    def test_gate_and_docstrings(self):\n",
+        "        gate = ThresholdGate({\"cutoff\": 10})\n",
+        "        self.assertEqual(gate.allows.__doc__, \"Return whether score meets the cutoff.\")\n",
+        "        self.assertEqual(_meets_cutoff.__doc__, \"Internal cutoff check.\")\n",
+        "        self.assertTrue(gate.allows(15))\n",
+    );
+    std::fs::write(&source_path, source_code).unwrap();
+    std::fs::write(&test_path, test_code).unwrap();
+
+    let diff_text = concat!(
+        "diff --git a/parser.py b/parser.py\n",
+        "--- a/parser.py\n",
+        "+++ b/parser.py\n",
+        "@@ -9,3 +9,3 @@\n",
+        " def _meets_cutoff(score, cutoff):\n",
+        "     \"\"\"Internal cutoff check.\"\"\"\n",
+        "-    return score > cutoff\n",
+        "+    return score >= cutoff\n",
+    );
+
+    let mut opts = default_opts(Some(test_code));
+    opts.project_dir = dir.path().to_str();
+    opts.source_file = source_path.to_str();
+    opts.test_source_file = test_path.to_str();
+    opts.diff = Some(diff_text);
+    opts.test_quality_max_mutants = Some(2);
+
+    let report = verify(source_code, &Language::Python, opts).await;
+    let tq = report
+        .stages
+        .iter()
+        .find(|s| s.name == "test_quality")
+        .expect("test_quality stage");
+    let detail = tq.detail.as_ref().expect("test_quality detail");
+    assert_eq!(
+        detail["baseline_eligible"].as_bool(),
+        Some(true),
+        "diff-touched private helper with docstring-checking test must be baseline_eligible: {report:#?}"
+    );
+    assert_eq!(
+        detail["counts"]["planned"].as_u64(),
+        Some(1),
+        "expected >= -> > mutant inside _meets_cutoff: {detail:#?}"
+    );
+    assert_eq!(
+        detail["counts"]["survived"].as_u64(),
+        Some(1),
+        "weak test only checks 15 >= 10, so >= -> > mutant must survive: {detail:#?}"
+    );
+
+    // Also verify a diff touching only the class method (which takes a non-synthesizable conn)
+    // runs mutation testing directly through the authoritative test.
+    let method_source = concat!(
+        "class ThresholdGate:\n",
+        "    def __init__(self, conn):\n",
+        "        self.conn = conn\n",
+        "\n",
+        "    def allows(self, score):\n",
+        "        \"\"\"Return whether score meets the cutoff.\"\"\"\n",
+        "        return score >= self.conn[\"cutoff\"]\n",
+    );
+    let method_test = concat!(
+        "import unittest\n",
+        "from parser import ThresholdGate\n",
+        "\n",
+        "class TestMethodGate(unittest.TestCase):\n",
+        "    def test_method_gate(self):\n",
+        "        gate = ThresholdGate({\"cutoff\": 10})\n",
+        "        self.assertEqual(gate.allows.__doc__, \"Return whether score meets the cutoff.\")\n",
+        "        self.assertTrue(gate.allows(15))\n",
+    );
+    std::fs::write(&source_path, method_source).unwrap();
+    std::fs::write(&test_path, method_test).unwrap();
+    let method_diff = concat!(
+        "diff --git a/parser.py b/parser.py\n",
+        "--- a/parser.py\n",
+        "+++ b/parser.py\n",
+        "@@ -5,3 +5,3 @@\n",
+        "     def allows(self, score):\n",
+        "         \"\"\"Return whether score meets the cutoff.\"\"\"\n",
+        "-        return score > self.conn[\"cutoff\"]\n",
+        "+        return score >= self.conn[\"cutoff\"]\n",
+    );
+    let mut method_opts = default_opts(Some(method_test));
+    method_opts.project_dir = dir.path().to_str();
+    method_opts.source_file = source_path.to_str();
+    method_opts.test_source_file = test_path.to_str();
+    method_opts.diff = Some(method_diff);
+    method_opts.test_quality_max_mutants = Some(2);
+
+    let method_report = verify(method_source, &Language::Python, method_opts).await;
+    let method_tq = method_report
+        .stages
+        .iter()
+        .find(|s| s.name == "test_quality")
+        .expect("method test_quality stage");
+    let method_detail = method_tq
+        .detail
+        .as_ref()
+        .expect("method test_quality detail");
+    assert_eq!(
+        method_detail["baseline_eligible"].as_bool(),
+        Some(true),
+        "diff-touched Python class method without constructor recipe must be baseline_eligible: {method_report:#?}"
+    );
+    assert_eq!(method_detail["counts"]["planned"].as_u64(), Some(1));
+    assert_eq!(method_detail["counts"]["survived"].as_u64(), Some(1));
+}
+
+#[tokio::test]
+async fn diff_scoped_test_quality_prioritizes_diff_lines_and_handles_partial_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let source_path = dir.path().join("rules.py");
+    let test_path = dir.path().join("test_rules.py");
+    let source_code = concat!(
+        "def classify(x, y):\n",
+        "    if x < 0:\n",
+        "        return 'neg'\n",
+        "    if x == 0:\n",
+        "        return 'zero'\n",
+        "    if y >= 10:\n",
+        "        return 'high'\n",
+        "    return 'low'\n",
+        "\n",
+        "def uncalled_helper(flag):\n",
+        "    return flag == True\n",
+    );
+    let test_code = concat!(
+        "import unittest\n",
+        "from rules import classify\n",
+        "\n",
+        "class TestRules(unittest.TestCase):\n",
+        "    def test_classify(self):\n",
+        "        self.assertEqual(classify(-1, 0), 'neg')\n",
+        "        self.assertEqual(classify(0, 0), 'zero')\n",
+        "        self.assertEqual(classify(1, 20), 'high')\n",
+        "        self.assertEqual(classify(1, 5), 'low')\n",
+    );
+    std::fs::write(&source_path, source_code).unwrap();
+    std::fs::write(&test_path, test_code).unwrap();
+
+    // Diff edits line 6 (`if y >= 10:`) AND touches uncalled_helper line 11.
+    // With max_mutants=1, the mutant MUST pick line 6 (in the diff!) instead of line 2,
+    // and uncalled_helper must NOT block mutation testing on classify.
+    let diff_text = concat!(
+        "diff --git a/rules.py b/rules.py\n",
+        "--- a/rules.py\n",
+        "+++ b/rules.py\n",
+        "@@ -6,1 +6,1 @@\n",
+        "-    if y > 10:\n",
+        "+    if y >= 10:\n",
+        "@@ -11,1 +11,1 @@\n",
+        "-    return flag == False\n",
+        "+    return flag == True\n",
+    );
+
+    let mut opts = default_opts(Some(test_code));
+    opts.project_dir = dir.path().to_str();
+    opts.source_file = source_path.to_str();
+    opts.test_source_file = test_path.to_str();
+    opts.diff = Some(diff_text);
+    opts.test_quality_max_mutants = Some(1);
+
+    let report = verify(source_code, &Language::Python, opts).await;
+    let tq = report
+        .stages
+        .iter()
+        .find(|s| s.name == "test_quality")
+        .expect("test_quality stage");
+    let detail = tq.detail.as_ref().expect("test_quality detail");
+    assert_eq!(
+        detail["baseline_eligible"].as_bool(),
+        Some(true),
+        "partial entry in diff must still run test_quality on entered diff surfaces: {report:#?}"
+    );
+    assert_eq!(detail["counts"]["planned"].as_u64(), Some(1));
+    assert_eq!(
+        detail["mutants"][0]["mutation"]["line"].as_u64(),
+        Some(6),
+        "diff-changed line 6 must be prioritized over unchanged line 2: {detail:#?}"
+    );
+    assert_eq!(
+        detail["mutants"][0]["outcome"].as_str(),
+        Some("survived"),
+        "test only checked y=20, so >= -> > on line 6 must survive: {detail:#?}"
+    );
+}

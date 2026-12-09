@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import math
@@ -470,10 +471,30 @@ def is_workspace_test_file(relpath: str, language: str) -> bool:
     return False
 
 
+_GENERIC_DIR_SEGMENTS: frozenset[str] = frozenset(
+    {
+        "",
+        ".",
+        "src",
+        "lib",
+        "pkg",
+        "app",
+        "tests",
+        "test",
+        "__tests__",
+        "unit",
+        "integration",
+        "functional",
+    }
+)
+
+
 def select_changed_test_file_for_source(
     source_relpath: str,
     language: str,
     all_changed: list[str],
+    *,
+    eligible_source_count: int | None = None,
 ) -> str | None:
     """Select the best matching workspace test file from changed/created files."""
     candidates = [
@@ -488,6 +509,11 @@ def select_changed_test_file_for_source(
     source_dir = posixpath.dirname(source_norm)
     source_base = posixpath.basename(source_norm)
     source_stem = source_base.rsplit(".", 1)[0]
+    source_dir_tokens = {
+        seg.lower()
+        for seg in source_dir.split("/")
+        if seg and seg.lower() not in _GENERIC_DIR_SEGMENTS
+    }
     exact_names = (
         {f"test_{source_stem}.py", f"{source_stem}_test.py"}
         if language == "python"
@@ -499,18 +525,28 @@ def select_changed_test_file_for_source(
         }
     )
 
-    def rank(candidate: str) -> tuple[int, int, str]:
+    def rank(candidate: str) -> tuple[int, int, int, str]:
         cand_norm = candidate.replace("\\", "/").lstrip("./")
         cand_dir = posixpath.dirname(cand_norm)
         cand_base = posixpath.basename(cand_norm)
         if cand_base in exact_names:
             tier = 0 if cand_dir == source_dir else 1
-            return (tier, len(cand_norm), cand_norm)
+            return (tier, 0, len(cand_norm), cand_norm)
         if source_stem and source_stem in cand_base:
-            return (2, len(cand_norm), cand_norm)
+            return (2, 0, len(cand_norm), cand_norm)
+        cand_dir_tokens = {
+            seg.lower()
+            for seg in cand_dir.split("/")
+            if seg and seg.lower() not in _GENERIC_DIR_SEGMENTS
+        }
+        shared_dirs = len(source_dir_tokens & cand_dir_tokens)
+        if shared_dirs > 0:
+            return (3, -shared_dirs, len(cand_norm), cand_norm)
         if len(candidates) == 1:
-            return (3, len(cand_norm), cand_norm)
-        return (99, len(cand_norm), cand_norm)
+            return (4, 0, len(cand_norm), cand_norm)
+        if eligible_source_count == 1:
+            return (5, 0, len(cand_norm), cand_norm)
+        return (99, 0, len(cand_norm), cand_norm)
 
     best = min(candidates, key=rank)
     if rank(best)[0] >= 99:
@@ -536,13 +572,14 @@ def _sibling_test_candidates(source_relpath: str, language: str) -> list[str]:
                     posixpath.join(source_dir, f"{source_stem}_test.py"),
                 ]
             )
-            parts = source_dir.split("/")
-            if len(parts) > 1:
-                sub = "/".join(parts[1:])
+            parts = [p for p in source_dir.split("/") if p]
+            for start_idx in range(1, len(parts)):
+                sub = "/".join(parts[start_idx:])
                 raw_candidates.extend(
                     [
                         posixpath.join("tests", sub, f"test_{source_stem}.py"),
                         posixpath.join("tests", sub, f"{source_stem}_test.py"),
+                        posixpath.join("test", sub, f"test_{source_stem}.py"),
                     ]
                 )
         raw_candidates.extend(
@@ -1028,6 +1065,7 @@ class CourtJesterCodexAgent(BaseAgent):
         allow_musl_fallback: bool | str | int = True,
         test_quality_mutants: int | str = 0,
         repair_on_survived_mutants: bool | str | int = False,
+        save_attempt0_patch: bool | str | int = False,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -1068,6 +1106,9 @@ class CourtJesterCodexAgent(BaseAgent):
         )
         self.repair_on_survived_mutants = _parse_bool(
             repair_on_survived_mutants, field_name="repair_on_survived_mutants"
+        )
+        self.save_attempt0_patch = _parse_bool(
+            save_attempt0_patch, field_name="save_attempt0_patch"
         )
         self._extra_secrets: tuple[str, ...] = ()
 
@@ -1724,10 +1765,14 @@ class CourtJesterCodexAgent(BaseAgent):
         relpath: str,
         language: str,
         all_changed: list[str],
+        eligible_source_count: int | None = None,
     ) -> str | None:
         """Discover a matching test file strictly inside cenv.workdir (never /tests)."""
         changed_match = select_changed_test_file_for_source(
-            relpath, language, all_changed
+            relpath,
+            language,
+            all_changed,
+            eligible_source_count=eligible_source_count,
         )
         if changed_match is not None:
             return changed_match
@@ -1814,6 +1859,7 @@ class CourtJesterCodexAgent(BaseAgent):
                     relpath=relpath,
                     language=language,
                     all_changed=changed_list,
+                    eligible_source_count=len(eligible_files),
                 )
                 if discovered is not None:
                     candidate_abs = posixpath.normpath(
@@ -1924,6 +1970,53 @@ class CourtJesterCodexAgent(BaseAgent):
         self._chmod_in_container(session, "0600", [auth_dest])
         return auth_dest
 
+    def _capture_workspace_patch(
+        self,
+        session: TmuxSession,
+        cenv: ContainerEnv,
+        base_env: dict[str, str],
+        snapshot: dict[str, Any],
+    ) -> tuple[bytes | None, str | None]:
+        """Capture exact tracked + untracked workspace diff against base_commit without mutating .git/index."""
+        if not snapshot.get("is_git_repo") or not snapshot.get("base_commit"):
+            return None, None
+        base_commit = str(snapshot["base_commit"])
+        git_prefix = " ".join(shlex.quote(arg) for arg in _GIT_BASE)
+        tmp_idx = "/tmp/.cj_patch_idx"
+        cmd = (
+            f"rm -f {tmp_idx} && "
+            f"GIT_INDEX_FILE={tmp_idx} {git_prefix} read-tree {shlex.quote(base_commit)} && "
+            f"GIT_INDEX_FILE={tmp_idx} {git_prefix} add -A -- . "
+            "':!*.pyc' ':!**/__pycache__/**' ':!*.egg-info/**' ':!.pytest_cache/**' && "
+            f"GIT_INDEX_FILE={tmp_idx} {git_prefix} diff --cached --binary --no-ext-diff --no-color "
+            f"{shlex.quote(base_commit)} | base64 -w 0 2>/dev/null || "
+            f"(GIT_INDEX_FILE={tmp_idx} {git_prefix} diff --cached --binary --no-ext-diff --no-color "
+            f"{shlex.quote(base_commit)} | base64)"
+        )
+        outcome = _exec(
+            session,
+            ["sh", "-c", cmd],
+            workdir=cenv.workdir,
+            env=base_env,
+            timeout_sec=30,
+            timeout_mode=cenv.timeout_mode,
+        )
+        _exec(session, ["rm", "-f", tmp_idx], env=base_env, timeout_mode="none")
+        if outcome.exit_code != 0:
+            return None, None
+        encoded = "".join(outcome.stdout.split())
+        try:
+            raw = base64.b64decode(encoded.encode("ascii")) if encoded else b""
+        except Exception:
+            return None, None
+        return raw, hashlib.sha256(raw).hexdigest()
+
+    def _write_bytes(self, logging_dir: Path | None, filename: str, data: bytes) -> None:
+        if logging_dir is None:
+            return
+        logging_dir.mkdir(parents=True, exist_ok=True)
+        (logging_dir / filename).write_bytes(data)
+
     def _cleanup_auth_and_temp(
         self, session: TmuxSession, container_home: str
     ) -> bool:
@@ -1931,7 +2024,7 @@ class CourtJesterCodexAgent(BaseAgent):
         auth_file = posixpath.join(codex_dir, "auth.json")
         cleanup_cmd = (
             f"rm -rf {shlex.quote(auth_file)} {shlex.quote(codex_dir)} "
-            f"{shlex.quote(_PRE_SNAPSHOT_DIR)} /tmp/.cj_diff_*.patch"
+            f"{shlex.quote(_PRE_SNAPSHOT_DIR)} /tmp/.cj_diff_*.patch /tmp/.cj_patch_idx"
         )
         _exec(session, ["sh", "-c", cleanup_cmd], timeout_mode="none")
         verify_cmd = f"[ ! -e {shlex.quote(auth_file)} ]"
@@ -1996,6 +2089,12 @@ class CourtJesterCodexAgent(BaseAgent):
             "survived_mutants_final": [],
             "survived_mutants_count_final": 0,
             "mutants_reduced_after_hardening": False,
+            "save_attempt0_patch": self.save_attempt0_patch,
+            "attempt0_patch_sha256": None,
+            "attempt0_patch_bytes": None,
+            "final_patch_sha256": None,
+            "final_patch_bytes": None,
+            "repair_changed_workspace": None,
             "verify_infra_error": False,
             "verify_round1": [],
             "verify_round2": [],
@@ -2115,6 +2214,19 @@ class CourtJesterCodexAgent(BaseAgent):
                     telemetry["agent_error"] = attempt0["error"]
 
                 can_continue = not attempt0["timed_out"] and not attempt0_fatal_crash
+
+                attempt0_patch_sha: str | None = None
+                if self.save_attempt0_patch:
+                    patch_bytes, attempt0_patch_sha = self._capture_workspace_patch(
+                        session, cenv, base_env, snapshot
+                    )
+                    if patch_bytes is not None and attempt0_patch_sha is not None:
+                        self._write_bytes(logging_dir, "attempt0.patch", patch_bytes)
+                        telemetry["attempt0_patch_sha256"] = attempt0_patch_sha
+                        telemetry["attempt0_patch_bytes"] = len(patch_bytes)
+                        telemetry["final_patch_sha256"] = attempt0_patch_sha
+                        telemetry["final_patch_bytes"] = len(patch_bytes)
+                        telemetry["repair_changed_workspace"] = False
 
                 # 6. Policy branch
                 if (
@@ -2379,6 +2491,18 @@ class CourtJesterCodexAgent(BaseAgent):
                                         round2_fail_count == 0
                                         and round2_survived_count < round1_survived_count
                                     )
+                            if self.save_attempt0_patch:
+                                final_bytes, final_sha = self._capture_workspace_patch(
+                                    session, cenv, base_env, snapshot
+                                )
+                                if final_bytes is not None and final_sha is not None:
+                                    self._write_bytes(logging_dir, "final.patch", final_bytes)
+                                    telemetry["final_patch_sha256"] = final_sha
+                                    telemetry["final_patch_bytes"] = len(final_bytes)
+                                    if attempt0_patch_sha is not None:
+                                        telemetry["repair_changed_workspace"] = (
+                                            final_sha != attempt0_patch_sha
+                                        )
             finally:
                 # CRITICAL SECURITY INVARIANT: unconditionally delete auth & temp artifacts
                 tc = time.monotonic()
@@ -2421,5 +2545,141 @@ class CourtJesterCodexAgent(BaseAgent):
         return AgentResult(
             total_input_tokens=total_input_tokens,
             total_output_tokens=total_output_tokens,
+            failure_mode=failure_mode,
+        )
+
+
+class PatchReplayAgent(BaseAgent):
+    """Deterministic Terminal-Bench BaseAgent that replays a saved git patch for paired grading.
+
+    Used in paired Attempt-0 fork evaluation: after `CourtJesterCodexAgent` saves
+    `attempt0.patch` and runs verify+repair (`final.patch`), `PatchReplayAgent`
+    replays `attempt0.patch` into a fresh container of the same task image so the
+    official Terminal-Bench test harness grades Attempt 0 cleanly with 0 LLM tokens.
+    """
+
+    @staticmethod
+    def name() -> str:
+        return "court-jester-patch-replay"
+
+    def __init__(
+        self,
+        patch_path: str | Path,
+        policy: str = "baseline",
+        source_run_id: str = "",
+        attempt0_input_tokens: int | str = 0,
+        attempt0_output_tokens: int | str = 0,
+        attempt0_duration_ms: int | str = 0,
+        model_name: str = "gpt-6.1-sol",
+        reasoning_effort: str = "low",
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        self.patch_path = Path(str(patch_path))
+        self.policy = str(policy or "baseline").strip()
+        self.source_run_id = str(source_run_id or "").strip()
+        self.attempt0_input_tokens = _parse_non_negative_int(
+            attempt0_input_tokens, field_name="attempt0_input_tokens"
+        )
+        self.attempt0_output_tokens = _parse_non_negative_int(
+            attempt0_output_tokens, field_name="attempt0_output_tokens"
+        )
+        self.attempt0_duration_ms = _parse_non_negative_int(
+            attempt0_duration_ms, field_name="attempt0_duration_ms"
+        )
+        self.model_name = str(model_name or "gpt-6.1-sol").strip()
+        self.reasoning_effort = str(reasoning_effort or "low").strip()
+
+    def perform_task(
+        self,
+        instruction: str,
+        session: TmuxSession,
+        logging_dir: Path | None = None,
+    ) -> AgentResult:
+        started = time.monotonic()
+        failure_mode = FailureMode.NONE
+        apply_exit_code = 0
+        apply_stderr = ""
+        patch_sha256: str | None = None
+        patch_bytes_len = 0
+        workdir = "/testbed"
+
+        try:
+            attrs = getattr(session.container, "attrs", None) or {}
+            workdir = attrs.get("Config", {}).get("WorkingDir") or "/testbed"
+            resolved = self.patch_path.resolve()
+            if not resolved.is_file():
+                raise FileNotFoundError(f"Replay patch file missing: {self.patch_path}")
+            raw_patch = resolved.read_bytes()
+            patch_bytes_len = len(raw_patch)
+            patch_sha256 = hashlib.sha256(raw_patch).hexdigest()
+
+            if raw_patch.strip():
+                session.copy_to_container(
+                    paths=resolved,
+                    container_dir="/tmp",
+                    container_filename=".cj_replay.patch",
+                )
+                git_prefix = " ".join(shlex.quote(arg) for arg in _GIT_BASE)
+                apply_cmd = (
+                    f"{git_prefix} apply --binary /tmp/.cj_replay.patch; "
+                    "rc=$?; rm -f /tmp/.cj_replay.patch; exit $rc"
+                )
+                outcome = _exec(
+                    session,
+                    ["sh", "-c", apply_cmd],
+                    workdir=workdir,
+                    timeout_mode="none",
+                )
+                apply_exit_code = outcome.exit_code
+                apply_stderr = outcome.stderr.strip()[:2000]
+                if apply_exit_code != 0:
+                    failure_mode = FailureMode.UNKNOWN_AGENT_ERROR
+        except Exception as exc:
+            failure_mode = FailureMode.UNKNOWN_AGENT_ERROR
+            apply_exit_code = 1
+            apply_stderr = f"{type(exc).__name__}: {exc}"
+
+        elapsed_ms = int(round((time.monotonic() - started) * 1000))
+        telemetry = {
+            "schema_version": 1,
+            "agent_name": self.name(),
+            "policy": self.policy,
+            "paired_replay": True,
+            "source_run_id": self.source_run_id,
+            "model_name": self.model_name,
+            "reasoning_effort": self.reasoning_effort,
+            "container_workdir": workdir,
+            "replayed_patch_path": str(self.patch_path),
+            "replayed_patch_sha256": patch_sha256,
+            "replayed_patch_bytes": patch_bytes_len,
+            "apply_exit_code": apply_exit_code,
+            "apply_stderr": apply_stderr,
+            "auth_cleaned": True,
+            "tokens": {
+                "attempt0_input": self.attempt0_input_tokens,
+                "attempt0_output": self.attempt0_output_tokens,
+                "attempt1_input": 0,
+                "attempt1_output": 0,
+                "total_input_tokens": self.attempt0_input_tokens,
+                "total_output_tokens": self.attempt0_output_tokens,
+            },
+            "timings_ms": {
+                "attempt0_ms": self.attempt0_duration_ms,
+                "replay_ms": elapsed_ms,
+                "total_ms": self.attempt0_duration_ms,
+            },
+            "failure_mode": failure_mode.value,
+            "agent_error": apply_stderr or None,
+        }
+        if logging_dir is not None:
+            logging_dir.mkdir(parents=True, exist_ok=True)
+            (logging_dir / "cj_telemetry.json").write_text(
+                json.dumps(telemetry, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        return AgentResult(
+            total_input_tokens=self.attempt0_input_tokens,
+            total_output_tokens=self.attempt0_output_tokens,
             failure_mode=failure_mode,
         )
