@@ -244,15 +244,75 @@ def finding_function(finding: dict[str, Any]) -> str:
     return str(finding.get("function") or "")
 
 
+_MAX_FINDING_INPUT_CHARS = 400
+_MAX_SNIPPET_EXCERPT_CHARS = 360
+
+
+def _truncate_compact(text: str, limit: int) -> str:
+    cleaned = text.strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: max(0, limit - 3)].rstrip() + "..."
+
+
+def _format_repro_arguments(arguments: Any, limit: int = _MAX_FINDING_INPUT_CHARS) -> str:
+    if isinstance(arguments, list):
+        if not arguments:
+            return "[]"
+        if all(isinstance(item, dict) and "json_value" in item for item in arguments):
+            rendered = json.dumps([item["json_value"] for item in arguments], ensure_ascii=False)
+            return _truncate_compact(rendered, limit)
+        if any(isinstance(item, dict) for item in arguments):
+            parts: list[str] = []
+            for item in arguments:
+                if isinstance(item, dict):
+                    if isinstance(item.get("expression"), str) and item["expression"].strip():
+                        parts.append(item["expression"].strip())
+                    elif "json_value" in item:
+                        parts.append(json.dumps(item["json_value"], ensure_ascii=False))
+                    else:
+                        parts.append(json.dumps(item, ensure_ascii=False, sort_keys=True))
+                else:
+                    parts.append(json.dumps(item, ensure_ascii=False))
+            return _truncate_compact(f"({', '.join(parts)})", limit)
+        return _truncate_compact(json.dumps(arguments, ensure_ascii=False), limit)
+    if isinstance(arguments, dict):
+        return _truncate_compact(json.dumps(arguments, ensure_ascii=False, sort_keys=True), limit)
+    if isinstance(arguments, str) and arguments.strip():
+        return _truncate_compact(arguments, limit)
+    return ""
+
+
+def _bounded_snippet_excerpt(snippet: Any, limit: int = _MAX_SNIPPET_EXCERPT_CHARS) -> str:
+    if not isinstance(snippet, str):
+        return ""
+    lines = [line.strip() for line in snippet.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    non_comment = [line for line in lines if not line.startswith(("#", "//"))]
+    chosen = (non_comment or lines)[:4]
+    return _truncate_compact(" | ".join(chosen), limit)
+
+
 def finding_input(finding: dict[str, Any]) -> str:
     repro = finding.get("repro")
     if isinstance(repro, dict):
-        if repro.get("snippet"):
-            return str(repro["snippet"])
-        arguments = repro.get("arguments")
-        if arguments:
-            return str(arguments)
-    return str(finding.get("input") or "")
+        if "arguments" in repro and repro["arguments"] is not None:
+            formatted = _format_repro_arguments(repro["arguments"])
+            if formatted:
+                return formatted
+        input_text = repro.get("input_text")
+        if isinstance(input_text, str) and input_text.strip():
+            return _truncate_compact(input_text, _MAX_FINDING_INPUT_CHARS)
+    for key in ("input_text", "input"):
+        raw = finding.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return _truncate_compact(raw, _MAX_FINDING_INPUT_CHARS)
+        if raw is not None and not isinstance(raw, str):
+            return _truncate_compact(json.dumps(raw, ensure_ascii=False), _MAX_FINDING_INPUT_CHARS)
+    if isinstance(repro, dict) and repro.get("snippet"):
+        return _bounded_snippet_excerpt(repro["snippet"])
+    return ""
 
 
 def finding_message(finding: dict[str, Any]) -> str:

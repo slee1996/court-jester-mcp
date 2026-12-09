@@ -261,7 +261,7 @@ def _minimize_failure(original, reproduce, severity, oracle_id):
                     current = _copy.deepcopy(candidate)
                     improved = True
                     break
-            except Exception:
+            except (Exception, SystemExit):
                 pass
         if not improved:
             break
@@ -271,10 +271,10 @@ def _minimize_failure(original, reproduce, severity, oracle_id):
             try:
                 if reproduce(nb_space_candidate):
                     current = nb_space_candidate
-            except Exception:
+            except (Exception, SystemExit):
                 pass
     try: preserved = bool(reproduce(current))
-    except Exception: preserved = False
+    except (Exception, SystemExit): preserved = False
     return ("preserved" if preserved else "failed", attempts, current if preserved else original)
 def _invocation_replay_snippet(source, args, error, severity, oracle_kind, category, evaluate):
     try: arguments = _repro_expression(args)
@@ -298,7 +298,7 @@ def _invocation_replay_snippet(source, args, error, severity, oracle_kind, categ
             + definitions + "\n" + observer + source + f"\n_args = {arguments}\n_reproduced = False\n_check_passed = False\n_checking = False\ntry:\n"
             + "    _result = _cj_invoke(_args)\n"
             + ("    _checking = True\n    _cj_evaluate(_args, _result)\n" if evaluate else "")
-            + f"    _check_passed = {required_oracle!r} is None or {required_oracle!r} in _cj_passed_oracles\nexcept _OracleUnsupportedError:\n    _check_passed = False\nexcept Exception as _error:\n"
+            + f"    _check_passed = {required_oracle!r} is None or {required_oracle!r} in _cj_passed_oracles\nexcept _OracleUnsupportedError:\n    _check_passed = False\nexcept SystemExit:\n    _check_passed = False\nexcept Exception as _error:\n"
             + f"    _reproduced = {evaluate!r} == _checking and ({match})\n"
             + "print('__COURT_JESTER_REPLAY_JSON__')\n"
             + f"print(_json.dumps(dict({payload!r}, reproduced=_reproduced, check_passed=_check_passed, required_oracle={required_oracle!r}, passed_oracles=sorted(_cj_passed_oracles)), ensure_ascii=False))")
@@ -328,7 +328,7 @@ def _factory_replay_snippet(factory, setup, trace, single, phase, error):
             + "        if not callable(_candidate): continue\n"
             + "        _phase = 'action:' + str(_index)\n"
             + "        _candidate(*_copy.deepcopy(_entry['args']), **_copy.deepcopy(_entry['kwargs']))\n"
-            + "    else:\n        _check_passed = True\nexcept Exception as _error:\n"
+            + "    else:\n        _check_passed = True\nexcept SystemExit:\n    _check_passed = False\nexcept Exception as _error:\n"
             + f"    _reproduced = _phase == {phase!r} and (type(_error).__name__, str(_error)) == {identity!r}\n"
             + "print('__COURT_JESTER_REPLAY_JSON__')\n"
             + "print(_json.dumps(dict(reproduced=_reproduced, check_passed=_check_passed, severity='crash', oracle_kind='runtime_contract', category='exception')))\n")
@@ -366,7 +366,7 @@ def _observe_semantic(target, args, expected, projection):
         if eq is _ORACLE_UNSUPPORTED:
             return False, actual, None, phase
         return bool(eq), actual, None, phase
-    except Exception as error:
+    except (Exception, SystemExit) as error:
         return False, actual, error, phase
 
 def _semantic_check(name, target_source, args, expected, projection, label):
@@ -413,7 +413,7 @@ def _observe_roundtrip(encode, decode, value):
         if eq is _ORACLE_UNSUPPORTED:
             return True, None, phase, decoded
         return bool(eq), None, phase, decoded
-    except _OracleUnsupportedError:
+    except (_OracleUnsupportedError, SystemExit):
         return True, None, phase, None
     except Exception as error:
         return False, error, phase, None
@@ -484,6 +484,8 @@ def _python_failure_identity(error):
 def _reproduces_python(candidate, original, invoke):
     try:
         invoke()
+    except SystemExit:
+        return False
     except Exception as error:
         return type(error) is type(original) and _python_failure_identity(error) == _python_failure_identity(original)
     return False
@@ -640,7 +642,7 @@ def _retain_corpus_input(corpus, signatures, signature, args):
     signatures.add(signature)
     corpus.append(_copy.deepcopy(args))
     return True
-_EDGE_INTS = [0, 1, -1, 2**53, -(2**53), 2**53 + 1]
+_EDGE_INTS = [0, 1, -1, 2, -2, 100, -100]
 _EDGE_FLOATS = [0.0, -0.0, float('inf'), float('-inf'), float('nan'), 1e-300, 1e300]
 _EDGE_STRS = ["", "   ", "\0", "\uFFFF", "\u00A0", "\u00A0\u00A0\u00A0", "a" * 10000,
               "true", "null", "0", "-1", "\r\n", "\u200F", "\u200D", "${...}", "<script>"]

@@ -404,5 +404,44 @@ class RunMatrixOutputContractTest(unittest.TestCase):
                             main()
                     self.assertIn(expected_message, str(error.exception))
                     self.assertFalse(output.exists(), "readiness rejection must precede matrix output creation")
+
+    def test_binary_flag_is_persisted_forwarded_and_validated(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_bin = root / "court-jester"
+            fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            output = root / "matrix-binary"
+            seen_binary_paths: list[Path | None] = []
+            from bench.runner import run_single as real_run_single
+
+            def spying_run_single(*args, **kwargs):
+                seen_binary_paths.append(kwargs.get("binary_path"))
+                return real_run_single(*args, **kwargs)
+
+            with (
+                mock.patch.object(
+                    sys,
+                    "argv",
+                    self.matrix_argv(output, "--dry-run", "--binary", str(fake_bin)),
+                ),
+                mock.patch("bench.run_matrix.run_single", side_effect=spying_run_single),
+                redirect_stdout(StringIO()),
+            ):
+                self.assertEqual(main(), 0)
+            metadata = json.loads((output / "matrix.json").read_text(encoding="utf-8"))
+            self.assertEqual(metadata["binary_path"], str(fake_bin.resolve()))
+            self.assertEqual(seen_binary_paths, [fake_bin.resolve()])
+
+            # Missing binary must fail fast before creating output on non-dry runs
+            missing_bin = root / "does-not-exist"
+            missing_out = root / "matrix-missing-bin"
+            with mock.patch.object(
+                sys,
+                "argv",
+                self.matrix_argv(missing_out, "--binary", str(missing_bin)),
+            ):
+                with self.assertRaisesRegex(SystemExit, "court-jester binary not found"):
+                    main()
+            self.assertFalse(missing_out.exists())
 if __name__ == "__main__":
     unittest.main()

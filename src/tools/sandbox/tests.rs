@@ -30,13 +30,15 @@ fn docker_instrumentation_preload_preserves_loader_options_and_image_position() 
 #[cfg(target_os = "macos")]
 use super::docker_runtime_user;
 use super::{
-    configure_docker_node_loader, configure_docker_typescript_loader, copy_materialization_tree,
-    create_network_guard, create_node_package_resolver, docker_dependency_mapping,
-    docker_image_for_harness, docker_path_mapping, docker_project_module_path, harness_diagnostics,
-    harness_extension_compatible, has_typescript_type_only_relative_imports,
-    insert_docker_environment, isolated_typescript_barrel_redirects,
-    resolve_typescript_runtime_reexport, typescript_virtual_type_imports, uv_python_runtime,
-    virtual_env_bin, vitest_project_entrypoint, which_binary,
+    active_python_env_bins, configure_docker_node_loader, configure_docker_typescript_loader,
+    copy_materialization_tree, create_network_guard, create_node_package_resolver,
+    docker_dependency_mapping, docker_image_for_harness, docker_path_mapping,
+    docker_project_module_path, harness_diagnostics, harness_extension_compatible,
+    has_typescript_type_only_relative_imports, insert_docker_environment,
+    isolated_typescript_barrel_redirects, python_thread_env_vars,
+    resolve_typescript_runtime_reexport, test_runners::extract_pytest_failure_excerpt,
+    typescript_virtual_type_imports, uv_python_runtime, virtual_env_bin, vitest_project_entrypoint,
+    which_binary,
 };
 use crate::types::{
     DiagnosticComponent, DiagnosticImpact, ExecutionContext, ExecutionLimits, ExecutionResult,
@@ -2053,7 +2055,70 @@ fn active_virtual_environment_contributes_runtime_bin() {
         virtual_env_bin(Some(root.as_os_str())),
         Some(root.join(if cfg!(windows) { "Scripts" } else { "bin" }))
     );
+    assert_eq!(virtual_env_bin(Some(std::ffi::OsStr::new(""))), None);
     assert_eq!(virtual_env_bin(None), None);
+}
+
+#[test]
+fn conda_prefix_and_virtual_env_resolution_preserves_precedence() {
+    let bin_dir = if cfg!(windows) { "Scripts" } else { "bin" };
+    let venv = std::path::Path::new("/tmp/venv-env");
+    let conda = std::path::Path::new("/opt/miniconda3/envs/testbed");
+
+    assert_eq!(
+        active_python_env_bins(None, Some(conda.as_os_str())),
+        vec![conda.join(bin_dir)]
+    );
+    assert_eq!(
+        active_python_env_bins(Some(venv.as_os_str()), None),
+        vec![venv.join(bin_dir)]
+    );
+    assert_eq!(
+        active_python_env_bins(Some(venv.as_os_str()), Some(conda.as_os_str())),
+        vec![venv.join(bin_dir), conda.join(bin_dir)]
+    );
+    assert_eq!(
+        active_python_env_bins(Some(conda.as_os_str()), Some(conda.as_os_str())),
+        vec![conda.join(bin_dir)]
+    );
+    assert!(active_python_env_bins(
+        Some(std::ffi::OsStr::new("")),
+        Some(std::ffi::OsStr::new(""))
+    )
+    .is_empty());
+    assert!(active_python_env_bins(None, None).is_empty());
+}
+
+#[test]
+fn python_thread_env_vars_default_to_single_threaded_and_preserve_overrides() {
+    let defaults = python_thread_env_vars(|_| None);
+    assert_eq!(
+        defaults,
+        vec![
+            ("OPENBLAS_NUM_THREADS".to_string(), "1".to_string()),
+            ("OMP_NUM_THREADS".to_string(), "1".to_string()),
+            ("MKL_NUM_THREADS".to_string(), "1".to_string()),
+            ("NUMEXPR_NUM_THREADS".to_string(), "1".to_string()),
+            ("VECLIB_MAXIMUM_THREADS".to_string(), "1".to_string()),
+        ]
+    );
+
+    let overridden = python_thread_env_vars(|name| match name {
+        "OPENBLAS_NUM_THREADS" => Some("4".to_string()),
+        "OMP_NUM_THREADS" => Some("2".to_string()),
+        "MKL_NUM_THREADS" => Some("   ".to_string()),
+        _ => None,
+    });
+    assert_eq!(
+        overridden,
+        vec![
+            ("OPENBLAS_NUM_THREADS".to_string(), "4".to_string()),
+            ("OMP_NUM_THREADS".to_string(), "2".to_string()),
+            ("MKL_NUM_THREADS".to_string(), "1".to_string()),
+            ("NUMEXPR_NUM_THREADS".to_string(), "1".to_string()),
+            ("VECLIB_MAXIMUM_THREADS".to_string(), "1".to_string()),
+        ]
+    );
 }
 
 #[cfg(unix)]
@@ -2312,4 +2377,266 @@ fn bun_and_pytest_diagnostics_separate_module_load_and_zero_tests_from_assertion
         assert_eq!(diags[0].kind, expected_kind);
         assert_eq!(diags[0].impact, DiagnosticImpact::Blocking);
     }
+}
+
+#[test]
+fn pytest_fixture_conftest_plugin_and_mixed_failures_classify_and_prioritize_excerpts() {
+    let limits = ExecutionLimits {
+        timeout_seconds: 10.0,
+        memory_mb: 512,
+        runtime_profile: RuntimeProfile::LocalTrusted,
+        network_policy: NetworkPolicy::Deny,
+    };
+    let make_process = |stdout: &str, stderr: &str, exit_code: i32| ExecutionResult {
+        stdout: stdout.into(),
+        stderr: stderr.into(),
+        exit_code: Some(exit_code),
+        duration_ms: 10,
+        timed_out: false,
+        memory_error: false,
+        termination: None,
+        diagnostics: Vec::new(),
+    };
+
+    // 1. Missing fixture only (no FAILED tests) -> Environment / InvalidConfiguration / Blocking.
+    let fixture_only_out = "\
+============================= test session starts ==============================
+collected 2 items
+
+tests/test_utils.py EE                                                   [100%]
+
+==================================== ERRORS ====================================
+___________________ ERROR at setup of test_proxy_headers _______________________
+file /workspace/tests/test_utils.py, line 42
+  def test_proxy_headers(mocker):
+E       fixture 'mocker' not found
+>       available fixtures: cache, capfd, monkeypatch, tmp_path
+___________________ ERROR at setup of test_other_mocker ________________________
+file /workspace/tests/test_utils.py, line 55
+  def test_other_mocker(mocker):
+E       fixture 'mocker' not found
+=========================== short test summary info ============================
+ERROR tests/test_utils.py::test_proxy_headers
+ERROR tests/test_utils.py::test_other_mocker
+============================== 2 errors in 0.05s ===============================
+";
+    let diags = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Pytest),
+        &make_process(fixture_only_out, "", 1),
+        &limits,
+        Some("python3 -m pytest tests/test_utils.py"),
+    );
+    assert_eq!(diags.len(), 1, "{diags:#?}");
+    assert_eq!(diags[0].domain, FailureDomain::Environment);
+    assert_eq!(diags[0].kind, FailureKind::InvalidConfiguration);
+    assert_eq!(diags[0].impact, DiagnosticImpact::Blocking);
+    assert!(
+        diags[0].message.contains("fixture 'mocker' not found"),
+        "{}",
+        diags[0].message
+    );
+    assert!(
+        diags[0]
+            .message
+            .contains("ERROR at setup of test_proxy_headers"),
+        "deduplicated excerpt should include setup target: {}",
+        diags[0].message
+    );
+
+    // 2. Setup error without missing fixture (even if fixture setup raises AssertionError) -> Environment / InvalidConfiguration / Blocking.
+    let setup_assertion_out = "\
+==================================== ERRORS ====================================
+_____________________ ERROR at setup of test_database __________________________
+tests/conftest.py:12: in db_fixture
+    assert os.environ.get('DATABASE_URL')
+E   AssertionError: assert None
+=========================== short test summary info ============================
+ERROR tests/test_db.py::test_database
+=============================== 1 error in 0.02s ===============================
+";
+    let diags = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Pytest),
+        &make_process(setup_assertion_out, "", 1),
+        &limits,
+        Some("python3 -m pytest tests/test_db.py"),
+    );
+    assert_eq!(diags.len(), 1, "{diags:#?}");
+    assert_eq!(diags[0].domain, FailureDomain::Environment);
+    assert_eq!(diags[0].kind, FailureKind::InvalidConfiguration);
+    assert_eq!(diags[0].impact, DiagnosticImpact::Blocking);
+
+    // 3. ImportError while loading conftest (exit 4 or 2) -> Environment / ModuleLoad / Blocking.
+    let conftest_err = "\
+ImportError while loading conftest '/workspace/tests/conftest.py'.
+tests/conftest.py:5: in <module>
+    import pytest_httpbin
+E   ModuleNotFoundError: No module named 'pytest_httpbin'
+";
+    for exit_code in [4, 2] {
+        let diags = super::harness_diagnostics_with_command(
+            Some(TestAdapter::Pytest),
+            &make_process("", conftest_err, exit_code),
+            &limits,
+            Some("python3 -m pytest tests/test_requests.py"),
+        );
+        assert_eq!(diags.len(), 1, "exit_code={exit_code}: {diags:#?}");
+        assert_eq!(diags[0].domain, FailureDomain::Environment);
+        assert_eq!(diags[0].kind, FailureKind::ModuleLoad);
+        assert_eq!(diags[0].component, DiagnosticComponent::ModuleLoader);
+        assert_eq!(diags[0].impact, DiagnosticImpact::Blocking);
+        assert!(
+            diags[0].message.contains("conftest"),
+            "{}",
+            diags[0].message
+        );
+        assert!(
+            diags[0].message.contains("pytest_httpbin"),
+            "{}",
+            diags[0].message
+        );
+    }
+
+    // 4. PluginValidationError (exit 3 or 4) -> Environment / InvalidConfiguration / Blocking.
+    let plugin_err = "\
+INTERNALERROR> pluggy._manager.PluginValidationError: Plugin 'pytest_mock' could not be loaded: incompatible hookspec
+";
+    for exit_code in [3, 4] {
+        let diags = super::harness_diagnostics_with_command(
+            Some(TestAdapter::Pytest),
+            &make_process("", plugin_err, exit_code),
+            &limits,
+            Some("python3 -m pytest tests/test_utils.py"),
+        );
+        assert_eq!(diags.len(), 1, "exit_code={exit_code}: {diags:#?}");
+        assert_eq!(diags[0].domain, FailureDomain::Environment);
+        assert_eq!(diags[0].kind, FailureKind::InvalidConfiguration);
+        assert_eq!(diags[0].impact, DiagnosticImpact::Blocking);
+        assert!(
+            diags[0].message.contains("PluginValidationError"),
+            "{}",
+            diags[0].message
+        );
+    }
+
+    // 5. Real collection error with "collected 0 items / 1 error" -> Environment / ModuleLoad (not zero-tests HarnessProtocol).
+    let collection_with_zero_items = "\
+collected 0 items / 1 error
+
+==================================== ERRORS ====================================
+____________________ ERROR collecting tests/test_broken.py _____________________
+ImportError while importing test module '/workspace/tests/test_broken.py'.
+E   ModuleNotFoundError: No module named 'missing_dep'
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+=============================== 1 error in 0.03s ===============================
+";
+    let diags = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Pytest),
+        &make_process(collection_with_zero_items, "", 2),
+        &limits,
+        Some("python3 -m pytest tests/test_broken.py"),
+    );
+    assert_eq!(diags.len(), 1, "{diags:#?}");
+    assert_eq!(diags[0].domain, FailureDomain::Environment);
+    assert_eq!(diags[0].kind, FailureKind::ModuleLoad);
+    assert_eq!(diags[0].impact, DiagnosticImpact::Blocking);
+    assert!(
+        diags[0].message.contains("missing_dep"),
+        "{}",
+        diags[0].message
+    );
+
+    // 6. Mixed fixture errors + genuine FAILED test (psf__requests-6028 shape) -> TargetCode / AssertionFailure
+    //    with real FAILED excerpt prioritized and NO fixture 'mocker' not found overshadowing it.
+    let mixed_out = "\
+============================= test session starts ==============================
+collected 5 items
+
+tests/test_utils.py E.F.E                                                [100%]
+
+==================================== ERRORS ====================================
+___________________ ERROR at setup of test_uses_mocker_one _____________________
+file /workspace/tests/test_utils.py, line 10
+  def test_uses_mocker_one(mocker):
+E       fixture 'mocker' not found
+>       available fixtures: cache, capfd, monkeypatch, tmp_path
+___________________ ERROR at setup of test_uses_mocker_two _____________________
+file /workspace/tests/test_utils.py, line 20
+  def test_uses_mocker_two(mocker):
+E       fixture 'mocker' not found
+>       available fixtures: cache, capfd, monkeypatch, tmp_path
+=================================== FAILURES ===================================
+_________________________ test_prepend_scheme_if_needed ________________________
+tests/test_utils.py:35: in test_prepend_scheme_if_needed
+    assert prepend_scheme_if_needed('example.com:8080', 'http') == 'http://example.com:8080'
+E   AssertionError: assert 'http://example.com' == 'http://example.com:8080'
+=========================== short test summary info ============================
+FAILED tests/test_utils.py::test_prepend_scheme_if_needed - AssertionError: assert 'http://example.com' == 'http://example.com:8080'
+ERROR tests/test_utils.py::test_uses_mocker_one
+ERROR tests/test_utils.py::test_uses_mocker_two
+==================== 1 failed, 2 passed, 2 errors in 0.12s =====================
+";
+    let excerpt = extract_pytest_failure_excerpt(mixed_out).unwrap();
+    assert!(
+        excerpt.contains("FAILED tests/test_utils.py::test_prepend_scheme_if_needed"),
+        "expected real FAILED line in excerpt: {excerpt}"
+    );
+    assert!(
+        excerpt.contains("AssertionError"),
+        "expected AssertionError in excerpt: {excerpt}"
+    );
+    assert!(
+        !excerpt.contains("fixture 'mocker' not found"),
+        "fixture noise must not overshadow real FAILED test: {excerpt}"
+    );
+    assert!(
+        !excerpt.contains("test_uses_mocker"),
+        "setup error must not leak into real FAILED excerpt: {excerpt}"
+    );
+
+    let diags = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Pytest),
+        &make_process(mixed_out, "", 1),
+        &limits,
+        Some("python3 -m pytest tests/test_utils.py"),
+    );
+    assert_eq!(diags.len(), 1, "{diags:#?}");
+    assert_eq!(diags[0].domain, FailureDomain::TargetCode);
+    assert_eq!(diags[0].kind, FailureKind::AssertionFailure);
+    assert_eq!(diags[0].impact, DiagnosticImpact::Gating);
+    assert!(
+        diags[0]
+            .message
+            .contains("FAILED tests/test_utils.py::test_prepend_scheme_if_needed"),
+        "{}",
+        diags[0].message
+    );
+    assert!(
+        !diags[0].message.contains("fixture 'mocker' not found"),
+        "{}",
+        diags[0].message
+    );
+
+    // 7. Mixed fixture error + short FAILED line without inline assertion text includes test-body AssertionError.
+    let mixed_short_summary = "\
+==================================== ERRORS ====================================
+___________________ ERROR at setup of test_uses_mocker _________________________
+E       fixture 'mocker' not found
+=================================== FAILURES ===================================
+_____________________________ test_parse_url ___________________________________
+E   AssertionError: assert 'a' == 'b'
+=========================== short test summary info ============================
+FAILED tests/test_utils.py::test_parse_url
+ERROR tests/test_utils.py::test_uses_mocker
+========================= 1 failed, 1 error in 0.04s ===========================
+";
+    let short_excerpt = extract_pytest_failure_excerpt(mixed_short_summary).unwrap();
+    assert!(
+        short_excerpt.contains("FAILED tests/test_utils.py::test_parse_url")
+            && short_excerpt.contains("AssertionError: assert 'a' == 'b'"),
+        "expected both FAILED nodeid and AssertionError: {short_excerpt}"
+    );
+    assert!(
+        !short_excerpt.contains("fixture 'mocker' not found"),
+        "{short_excerpt}"
+    );
 }

@@ -1,0 +1,2008 @@
+"""Terminal-Bench custom agent adapter for Codex CLI + Court Jester verify."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import posixpath
+import re
+import shlex
+import time
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+from bench.feedback import format_verify_feedback
+from bench.reporting import (
+    report_has_target_failure,
+    report_metadata,
+    report_terminal_cause,
+    report_verdict,
+    stage_findings,
+    stage_is_failed,
+    stage_message,
+    stage_status,
+)
+
+try:
+    from terminal_bench.agents.base_agent import AgentResult, BaseAgent
+    from terminal_bench.agents.failure_mode import FailureMode
+    from terminal_bench.terminal.tmux_session import TmuxSession
+
+    TERMINAL_BENCH_AVAILABLE = True
+except ImportError:  # pragma: no cover - exercised on host Python without tb venv
+    TERMINAL_BENCH_AVAILABLE = False
+
+    class FailureMode(Enum):  # type: ignore[no-redef]
+        UNSET = "unset"
+        NONE = "none"
+        UNKNOWN = "unknown"
+        TEST_TIMEOUT = "test_timeout"
+        AGENT_TIMEOUT = "agent_timeout"
+        UNKNOWN_AGENT_ERROR = "unknown_agent_error"
+        PARSE_ERROR = "parse_error"
+        FATAL_LLM_PARSE_ERROR = "fatal_llm_parse_error"
+        CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
+        OUTPUT_LENGTH_EXCEEDED = "output_length_exceeded"
+        AGENT_INSTALLATION_FAILED = "agent_installation_failed"
+
+    @dataclass
+    class AgentResult:  # type: ignore[no-redef]
+        total_input_tokens: int = 0
+        total_output_tokens: int = 0
+        failure_mode: FailureMode = FailureMode.NONE
+        timestamped_markers: list[tuple[float, str]] = field(default_factory=list)
+
+    class BaseAgent(ABC):  # type: ignore[no-redef]
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__()
+            self._version = kwargs.get("version", None)
+            self._prompt_template = kwargs.get("prompt_template", None)
+
+        @staticmethod
+        @abstractmethod
+        def name() -> str:
+            raise NotImplementedError("Agents must implement this method.")
+
+        @property
+        def version(self) -> str | None:
+            return self._version
+
+        @property
+        def prompt_template(self) -> str | None:
+            return self._prompt_template
+
+        @abstractmethod
+        def perform_task(
+            self,
+            instruction: str,
+            session: Any,
+            logging_dir: Path | None = None,
+        ) -> AgentResult:
+            raise NotImplementedError("Agents must implement this method.")
+
+    TmuxSession = Any  # type: ignore[assignment,misc]
+
+
+VALID_POLICIES: tuple[str, ...] = (
+    "baseline",
+    "retry-once-no-verify",
+    "repair-loop",
+)
+
+VALID_STRENGTHS: frozenset[str] = frozenset(
+    {
+        "none",
+        "parse_only",
+        "static_checked",
+        "runtime_smoke",
+        "property_checked",
+        "authoritative_tests",
+    }
+)
+
+IGNORED_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        "__pycache__",
+        "node_modules",
+        ".venv",
+        "venv",
+        "env",
+        "dist",
+        "build",
+        ".tox",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        "site-packages",
+    }
+)
+
+EXCLUDED_TEST_DIRS: frozenset[str] = frozenset({"tests", "test", "__tests__"})
+
+CONDA_TESTBED_BINS: tuple[str, ...] = (
+    "/opt/miniconda3/envs/testbed/bin",
+    "/opt/conda/envs/testbed/bin",
+)
+
+RETRY_REFINEMENT_PROMPT_PREFIX = (
+    "Review your changes in the workspace against the original task requirements "
+    "and edge cases. Fix any bugs, missing edge cases, or test failures you find, "
+    "then confirm everything works.\n\nOriginal task:\n"
+)
+
+_ENV_START = "__CJ_ENV_START__"
+_ENV_END = "__CJ_ENV_END__"
+_PRE_SNAPSHOT_DIR = "/tmp/.cj_pre_snapshot"
+_GIT_BASE: tuple[str, ...] = ("git", "-c", "safe.directory=*", "-c", "core.quotepath=false")
+
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}"), r"\1[REDACTED]"),
+    (
+        re.compile(r"ey[A-Za-z0-9_\-]{8,}\.ey[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-=]{8,}"),
+        "[REDACTED_JWT]",
+    ),
+    (re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{16,}\b"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[REDACTED_TOKEN]"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b"), "[REDACTED_TOKEN]"),
+    # Standard double-quoted JSON fields
+    (
+        re.compile(
+            r'("(?:access_token|refresh_token|id_token|api_key|openai_api_key|'
+            r'auth_token|client_secret|token|secret|authorization)"\s*:\s*")([^"]+)(")',
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED]\3",
+    ),
+    # JSON-escaped fields inside JSONL string payloads (e.g. \"refresh_token\":\"rt_...\")
+    (
+        re.compile(
+            r'(\\"(?:access_token|refresh_token|id_token|api_key|openai_api_key|'
+            r'auth_token|client_secret|token|secret|authorization)\\"\s*:\s*\\")([^\\"]+)(\\")',
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED]\3",
+    ),
+    # Single-quoted dict representations (e.g. 'access_token': '...')
+    (
+        re.compile(
+            r"('(?:access_token|refresh_token|id_token|api_key|openai_api_key|"
+            r"auth_token|client_secret|token|secret|authorization)'\s*:\s*')([^']+)(')",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED]\3",
+    ),
+    # key=value token forms (env vars, query strings, logs)
+    (
+        re.compile(
+            r"\b(OPENAI_API_KEY|ANTHROPIC_API_KEY|CODEX_API_KEY|"
+            r"access_token|refresh_token|id_token|api_key|auth_token|client_secret)"
+            r'(\s*=\s*)([^\s&"\',;}\]]+)',
+            re.IGNORECASE,
+        ),
+        r"\1\2[REDACTED]",
+    ),
+)
+
+_CONTAINER_SNAPSHOT_PY = r"""
+import hashlib, json, os, shutil, sys
+
+workdir = sys.argv[1]
+snapshot_dir = sys.argv[2] if len(sys.argv) > 2 else ""
+ignored = {
+    ".git", "__pycache__", "node_modules", ".venv", "venv", "env",
+    "dist", "build", ".tox", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    "site-packages", "tests", "test", "__tests__",
+}
+exts = (".py", ".ts", ".tsx")
+hashes = {}
+
+for root, dirs, files in os.walk(workdir, topdown=True, followlinks=False):
+    dirs[:] = sorted(
+        d for d in dirs
+        if d not in ignored and not d.startswith(".") and not d.endswith(".egg-info")
+    )
+    for name in sorted(files):
+        if not name.endswith(exts):
+            continue
+        full = os.path.join(root, name)
+        if os.path.islink(full) or not os.path.isfile(full):
+            continue
+        rel = os.path.relpath(full, workdir).replace(os.sep, "/")
+        if rel.startswith("../") or rel == "..":
+            continue
+        try:
+            h = hashlib.sha256()
+            with open(full, "rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    h.update(chunk)
+            hashes[rel] = h.hexdigest()
+            if snapshot_dir:
+                dest = os.path.join(snapshot_dir, rel)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.copy2(full, dest)
+        except OSError:
+            continue
+
+print(json.dumps(hashes, sort_keys=True))
+"""
+
+
+@dataclass
+class ExecOutcome:
+    exit_code: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+    duration_ms: int = 0
+
+
+@dataclass
+class ContainerEnv:
+    arch: str
+    raw_arch: str
+    workdir: str
+    home: str
+    path: str
+    timeout_mode: str  # "gnu", "basic", or "none"
+    has_python3: bool
+    conda_bins_added: list[str] = field(default_factory=list)
+
+
+def _parse_bool(value: Any, *, field_name: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "y", "on"}:
+            return True
+        if normalized in {"false", "0", "no", "n", "off"}:
+            return False
+    raise ValueError(f"Invalid boolean value for {field_name}: {value!r}")
+
+
+def _parse_positive_float(value: Any, *, field_name: str) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"Invalid numeric value for {field_name}: {value!r}")
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid numeric value for {field_name}: {value!r}") from exc
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise ValueError(f"{field_name} must be positive, got {value!r}")
+    return parsed
+
+
+def _parse_positive_int(value: Any, *, field_name: str) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"Invalid integer value for {field_name}: {value!r}")
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid integer value for {field_name}: {value!r}") from exc
+    if parsed <= 0:
+        raise ValueError(f"{field_name} must be positive, got {value!r}")
+    return parsed
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _extract_auth_secrets(auth_path: Path) -> tuple[str, ...]:
+    """Read token values from auth.json strictly for in-memory output redaction."""
+    if not auth_path.is_file():
+        return ()
+    try:
+        payload = json.loads(auth_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ()
+    secrets: list[str] = []
+
+    def walk(obj: Any) -> None:
+        if isinstance(obj, dict):
+            for key, val in obj.items():
+                key_l = str(key).lower()
+                if isinstance(val, str) and len(val) >= 12 and any(
+                    tok in key_l for tok in ("token", "key", "secret", "auth", "cookie")
+                ):
+                    secrets.append(val)
+                else:
+                    walk(val)
+        elif isinstance(obj, list):
+            for item in obj:
+                walk(item)
+
+    walk(payload)
+    # Deduplicate longest first so substrings do not leave partial leaks
+    unique = sorted(set(secrets), key=len, reverse=True)
+    return tuple(unique)
+
+
+def _redact_secrets(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
+    """Scrub auth tokens, JWTs, API keys, and explicit secret strings before logging."""
+    if not text:
+        return text
+    redacted = text
+    for secret in extra_secrets:
+        if secret and secret in redacted:
+            redacted = redacted.replace(secret, "[REDACTED]")
+    for pattern, replacement in _SECRET_PATTERNS:
+        redacted = pattern.sub(replacement, redacted)
+    return redacted
+
+
+def normalize_arch(raw_arch: str) -> str:
+    cleaned = raw_arch.strip().lower()
+    if cleaned in {"aarch64", "arm64"}:
+        return "arm64"
+    if cleaned in {"x86_64", "amd64"}:
+        return "amd64"
+    raise RuntimeError(f"Unsupported container architecture: {raw_arch!r}")
+
+
+def report_strength(report: Any) -> str | None:
+    """Return validated strength field from a schema-v3 verify report."""
+    if report_verdict(report) is None or not isinstance(report, dict):
+        return None
+    strength = report.get("strength")
+    return strength if isinstance(strength, str) and strength in VALID_STRENGTHS else None
+
+
+def is_eligible_source_file(relpath: str) -> tuple[bool, str | None]:
+    """Check whether a relative workspace path is an eligible Python/TypeScript source file."""
+    cleaned = relpath.replace("\\", "/").strip()
+    if not cleaned:
+        return False, None
+    if cleaned.startswith("/tests") or cleaned == "/tests":
+        return False, None
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    if not cleaned or cleaned.startswith("/") or cleaned.startswith("../") or "/../" in cleaned:
+        return False, None
+
+    parts = [p for p in cleaned.split("/") if p]
+    if not parts:
+        return False, None
+
+    # Never inspect /tests or any path rooted under tests/
+    if parts[0] == "tests":
+        return False, None
+
+    for directory in parts[:-1]:
+        if (
+            directory in IGNORED_DIRS
+            or directory in EXCLUDED_TEST_DIRS
+            or directory.startswith(".")
+            or directory.endswith(".egg-info")
+        ):
+            return False, None
+
+    filename = parts[-1]
+    if filename.startswith("."):
+        return False, None
+
+    if filename.endswith(".py"):
+        if (
+            filename.startswith("test_")
+            or filename.endswith("_test.py")
+            or filename == "conftest.py"
+        ):
+            return False, None
+        return True, "python"
+
+    if filename.endswith((".ts", ".tsx")):
+        if filename.endswith(
+            (".d.ts", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
+        ):
+            return False, None
+        return True, "typescript"
+
+    return False, None
+
+
+def _parse_codex_jsonl_usage(stdout: str) -> tuple[int, int, int, list[str]]:
+    """Sum input/output/cached token usage and collect error messages from Codex JSONL.
+
+    Prefer summing `turn.completed` events when present so cumulative summary events
+    (e.g. `thread.completed` / `response.completed`) cannot double-count tokens.
+    """
+    turn_in = turn_out = turn_cached = 0
+    saw_turn_usage = False
+    generic_in = generic_out = generic_cached = 0
+    errors: list[str] = []
+
+    for raw_line in stdout.splitlines():
+        line = raw_line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
+            continue
+
+        ev_type = str(event.get("type") or "").lower()
+        usage: dict[str, Any] | None = None
+        if isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+        elif isinstance(event.get("response"), dict) and isinstance(
+            event["response"].get("usage"), dict
+        ):
+            usage = event["response"]["usage"]
+        elif isinstance(event.get("payload"), dict) and isinstance(
+            event["payload"].get("usage"), dict
+        ):
+            usage = event["payload"]["usage"]
+
+        if usage is not None:
+            in_val = 0
+            for key in ("input_tokens", "prompt_tokens"):
+                val = usage.get(key)
+                if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+                    in_val = val
+                    break
+            out_val = 0
+            for key in ("output_tokens", "completion_tokens"):
+                val = usage.get(key)
+                if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+                    out_val = val
+                    break
+            cached_raw = usage.get("cached_input_tokens")
+            cached_val = (
+                cached_raw
+                if isinstance(cached_raw, int)
+                and not isinstance(cached_raw, bool)
+                and cached_raw > 0
+                else 0
+            )
+            if ev_type == "turn.completed":
+                saw_turn_usage = True
+                turn_in += in_val
+                turn_out += out_val
+                turn_cached += cached_val
+            else:
+                generic_in += in_val
+                generic_out += out_val
+                generic_cached += cached_val
+
+        if ev_type in {"error", "turn.failed"}:
+            msg = (
+                event.get("message")
+                or (
+                    event.get("error", {}).get("message")
+                    if isinstance(event.get("error"), dict)
+                    else event.get("error")
+                )
+                or ""
+            )
+            if isinstance(msg, str) and msg.strip():
+                errors.append(msg.strip()[:300])
+
+    if saw_turn_usage:
+        return turn_in, turn_out, turn_cached, errors
+    return generic_in, generic_out, generic_cached, errors
+
+
+def _parse_json_object(stdout: str) -> dict[str, Any] | None:
+    """Parse a JSON object from CLI stdout, tolerating leading/trailing non-JSON lines."""
+    stripped = stdout.strip()
+    if not stripped:
+        return None
+    try:
+        parsed = json.loads(stripped)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(stripped[start : end + 1])
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
+def _positive_count(value: Any) -> bool:
+    if value is True:
+        return True
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value > 0
+    return False
+
+
+def _compact_terminal_cause(cause: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Strip bulky generated harness snippets (e.g. repro.snippet) before storing in telemetry."""
+    if not isinstance(cause, dict):
+        return None
+    compact = dict(cause)
+    compact.pop("snippet", None)
+    finding = compact.get("finding")
+    if isinstance(finding, dict):
+        finding_copy = dict(finding)
+        repro = finding_copy.get("repro")
+        if isinstance(repro, dict) and "snippet" in repro:
+            repro_copy = dict(repro)
+            repro_copy.pop("snippet", None)
+            finding_copy["repro"] = repro_copy
+        compact["finding"] = finding_copy
+    return compact
+
+
+def _summarize_verify_report(
+    report: dict[str, Any] | None,
+    *,
+    relpath: str,
+    abs_path: str,
+    language: str,
+    diff_used: bool,
+    outcome: ExecOutcome,
+) -> dict[str, Any]:
+    verdict = report_verdict(report) if report is not None else None
+    strength = report_strength(report) if report is not None else None
+    terminal_cause = _compact_terminal_cause(
+        report_terminal_cause(report) if report is not None else None
+    )
+    has_target_failure = report_has_target_failure(report) if report is not None else False
+    meta = report_metadata(report) if report is not None else {}
+
+    stage_statuses: dict[str, str] = {}
+    failed_stages: list[str] = []
+    inconclusive_stages: list[str] = []
+    execute_failure_kinds: list[str] = []
+    module_load_blocked = False
+    no_inputs_reached = False
+
+    if isinstance(report, dict):
+        summary_obj = report.get("summary")
+        if isinstance(summary_obj, dict):
+            if _positive_count(summary_obj.get("fuzz_no_inputs_reached")):
+                no_inputs_reached = True
+            if _positive_count(summary_obj.get("functions_blocked_module_load")):
+                module_load_blocked = True
+            cov_summary = summary_obj.get("coverage")
+            if isinstance(cov_summary, dict):
+                if _positive_count(cov_summary.get("no_inputs_reached")):
+                    no_inputs_reached = True
+                if _positive_count(cov_summary.get("blocked")):
+                    module_load_blocked = True
+
+        beh_checking = report.get("behavioral_checking")
+        if isinstance(beh_checking, dict):
+            if _positive_count(beh_checking.get("no_inputs_reached")):
+                no_inputs_reached = True
+            if _positive_count(beh_checking.get("blocked")):
+                module_load_blocked = True
+
+    if isinstance(report, dict) and isinstance(report.get("stages"), list):
+        for stage in report["stages"]:
+            if not isinstance(stage, dict):
+                continue
+            name = str(stage.get("name") or "unknown")
+            status = stage_status(stage) or "unknown"
+            stage_statuses[name] = status
+            if stage_is_failed(stage):
+                failed_stages.append(name)
+            elif status == "inconclusive":
+                inconclusive_stages.append(name)
+
+            detail = stage.get("detail") if isinstance(stage.get("detail"), dict) else {}
+            msg_lower = stage_message(stage).lower()
+
+            if name == "coverage":
+                if _positive_count(detail.get("no_inputs_reached")):
+                    no_inputs_reached = True
+                counts = detail.get("counts")
+                if isinstance(counts, dict) and _positive_count(
+                    counts.get("blocked_module_load")
+                ):
+                    module_load_blocked = True
+
+            if name == "execute":
+                for finding in stage_findings(stage):
+                    if finding.get("suppressed") is True:
+                        continue
+                    severity = str(finding.get("severity") or "").lower()
+                    category = str(finding.get("category") or "").lower()
+                    kind = severity or category or "unknown"
+                    if kind not in execute_failure_kinds:
+                        execute_failure_kinds.append(kind)
+                if _positive_count(detail.get("module_load_blocked")) or "module_load" in msg_lower:
+                    module_load_blocked = True
+                if (
+                    ("modulenotfounderror" in msg_lower or "importerror" in msg_lower)
+                    and not _positive_count(detail.get("valid_invocations"))
+                ):
+                    module_load_blocked = True
+                if (
+                    _positive_count(detail.get("no_inputs_reached"))
+                    or "no_inputs_reached" in msg_lower
+                    or "reached no valid inputs" in msg_lower
+                ):
+                    no_inputs_reached = True
+
+            # Check typed diagnostics inside stage detail
+            diags = detail.get("diagnostics")
+            if isinstance(diags, list):
+                for diag in diags:
+                    if not isinstance(diag, dict):
+                        continue
+                    dkind = str(diag.get("kind") or "").lower()
+                    if dkind == "module_load":
+                        module_load_blocked = True
+                    elif dkind == "no_inputs_reached":
+                        no_inputs_reached = True
+
+    # Also check top-level diagnostics
+    if isinstance(report, dict) and isinstance(report.get("diagnostics"), list):
+        for diag in report["diagnostics"]:
+            if not isinstance(diag, dict):
+                continue
+            dkind = str(diag.get("kind") or "").lower()
+            if dkind == "module_load":
+                module_load_blocked = True
+            elif dkind == "no_inputs_reached":
+                no_inputs_reached = True
+
+    failure_kinds = meta.get("failure_kinds", [])
+    if "module_load" in failure_kinds:
+        module_load_blocked = True
+    if "no_inputs_reached" in failure_kinds:
+        no_inputs_reached = True
+
+    tool_error: str | None = None
+    if outcome.timed_out:
+        tool_error = "verify_timeout"
+    elif verdict is None:
+        stderr_snippet = (outcome.stderr or outcome.stdout or "").strip()[:300]
+        tool_error = (
+            f"invalid_verify_report(exit_code={outcome.exit_code}): {stderr_snippet}"
+            if stderr_snippet
+            else f"invalid_verify_report(exit_code={outcome.exit_code})"
+        )
+
+    return {
+        "relpath": relpath,
+        "path": abs_path,
+        "language": language,
+        "diff_used": diff_used,
+        "exit_code": outcome.exit_code,
+        "timed_out": outcome.timed_out,
+        "duration_ms": outcome.duration_ms,
+        "verdict": verdict,
+        "strength": strength,
+        "has_target_failure": has_target_failure,
+        "terminal_cause": terminal_cause,
+        "stage_statuses": stage_statuses,
+        "failed_stages": failed_stages,
+        "inconclusive_stages": inconclusive_stages,
+        "execute_failure_kinds": execute_failure_kinds,
+        "module_load_blocked": module_load_blocked,
+        "no_inputs_reached": no_inputs_reached,
+        "metadata": meta,
+        "tool_error": tool_error,
+    }
+
+
+def _exec(
+    session: TmuxSession,
+    argv: list[str],
+    *,
+    workdir: str | None = None,
+    env: dict[str, str] | None = None,
+    timeout_sec: float | None = None,
+    timeout_mode: str = "gnu",
+    user: str | None = None,
+) -> ExecOutcome:
+    """Execute argv inside the container via docker-py exec_run (no tmux escaping)."""
+    cmd = list(argv)
+    applied_timeout_sec: int | None = None
+    if timeout_sec is not None and timeout_sec > 0 and timeout_mode != "none":
+        applied_timeout_sec = max(1, int(math.ceil(timeout_sec)))
+        if timeout_mode == "gnu":
+            cmd = ["timeout", "-k", "10", str(applied_timeout_sec), *cmd]
+        else:
+            cmd = ["timeout", str(applied_timeout_sec), *cmd]
+
+    exec_user = getattr(session, "_user", "") if user is None else user
+    exec_kwargs: dict[str, Any] = {
+        "demux": True,
+        "stdin": False,
+        "user": exec_user,
+    }
+    if workdir is not None:
+        exec_kwargs["workdir"] = workdir
+    if env is not None:
+        exec_kwargs["environment"] = env
+
+    start = time.monotonic()
+    raw_result = session.container.exec_run(cmd, **exec_kwargs)
+    elapsed_ms = int(round((time.monotonic() - start) * 1000))
+
+    if hasattr(raw_result, "exit_code") and hasattr(raw_result, "output"):
+        exit_code = int(raw_result.exit_code)
+        output = raw_result.output
+    elif isinstance(raw_result, tuple) and len(raw_result) == 2:
+        exit_code = int(raw_result[0])
+        output = raw_result[1]
+    else:
+        raise RuntimeError(f"Unexpected exec_run result: {raw_result!r}")
+
+    if isinstance(output, tuple) and len(output) == 2:
+        raw_out, raw_err = output
+    else:
+        raw_out, raw_err = output, b""
+
+    stdout = (
+        raw_out.decode("utf-8", errors="replace")
+        if isinstance(raw_out, (bytes, bytearray))
+        else (raw_out or "")
+    )
+    stderr = (
+        raw_err.decode("utf-8", errors="replace")
+        if isinstance(raw_err, (bytes, bytearray))
+        else (raw_err or "")
+    )
+
+    timed_out = False
+    if applied_timeout_sec is not None:
+        if exit_code == 124:
+            timed_out = True
+        elif exit_code in (137, 143) and elapsed_ms >= int(applied_timeout_sec * 900):
+            timed_out = True
+
+    return ExecOutcome(
+        exit_code=exit_code,
+        stdout=stdout,
+        stderr=stderr,
+        timed_out=timed_out,
+        duration_ms=elapsed_ms,
+    )
+
+
+class CourtJesterCodexAgent(BaseAgent):
+    """Terminal-Bench BaseAgent driving Codex CLI with optional Court Jester verify."""
+
+    @staticmethod
+    def name() -> str:
+        return "court-jester-codex"
+
+    def __init__(
+        self,
+        policy: str = "baseline",
+        model_name: str = "gpt-6.1-sol",
+        reasoning_effort: str = "low",
+        cj_bin_dir: str | Path = "/tmp/cj-v0.2.19-published",
+        codex_bin_dir: str | Path = "/tmp/cj-v0.2.19-published/codex",
+        auth_path: str | Path = Path.home() / ".codex" / "auth.json",
+        attempt0_timeout_sec: float | int | str = 360,
+        repair_timeout_sec: float | int | str = 240,
+        verify_timeout_sec: float | int | str = 45,
+        max_verify_files: int | str = 5,
+        allow_musl_fallback: bool | str | int = True,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+
+        normalized_policy = str(policy).strip()
+        if normalized_policy not in VALID_POLICIES:
+            raise ValueError(
+                f"Unknown policy {policy!r}; expected one of {', '.join(VALID_POLICIES)}"
+            )
+        self.policy = normalized_policy
+
+        raw_model = str(model_name or "gpt-6.1-sol").strip()
+        if raw_model.startswith("openai/"):
+            raw_model = raw_model[len("openai/") :]
+        self.model_name = raw_model or "gpt-6.1-sol"
+
+        self.reasoning_effort = str(reasoning_effort or "low").strip()
+        self.cj_bin_dir = Path(str(cj_bin_dir))
+        self.codex_bin_dir = Path(str(codex_bin_dir))
+        self.auth_path = Path(str(auth_path))
+        self.attempt0_timeout_sec = _parse_positive_float(
+            attempt0_timeout_sec, field_name="attempt0_timeout_sec"
+        )
+        self.repair_timeout_sec = _parse_positive_float(
+            repair_timeout_sec, field_name="repair_timeout_sec"
+        )
+        self.verify_timeout_sec = _parse_positive_float(
+            verify_timeout_sec, field_name="verify_timeout_sec"
+        )
+        self.max_verify_files = _parse_positive_int(
+            max_verify_files, field_name="max_verify_files"
+        )
+        self.allow_musl_fallback = _parse_bool(
+            allow_musl_fallback, field_name="allow_musl_fallback"
+        )
+        self._extra_secrets: tuple[str, ...] = ()
+
+    def _redact(self, text: str) -> str:
+        return _redact_secrets(text, self._extra_secrets)
+
+    def _write_log(self, logging_dir: Path | None, filename: str, content: str) -> None:
+        if logging_dir is None:
+            return
+        logging_dir.mkdir(parents=True, exist_ok=True)
+        (logging_dir / filename).write_text(self._redact(content), encoding="utf-8")
+
+    def _write_json(self, logging_dir: Path | None, filename: str, payload: Any) -> None:
+        if logging_dir is None:
+            return
+        logging_dir.mkdir(parents=True, exist_ok=True)
+        serialized = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+        (logging_dir / filename).write_text(self._redact(serialized), encoding="utf-8")
+
+    def _discover_container_env(self, session: TmuxSession) -> ContainerEnv:
+        probe_script = (
+            f'printf "{_ENV_START}\\n%s\\n%s\\n%s\\n%s\\n{_ENV_END}\\n" '
+            '"$(uname -m)" "$PWD" "$HOME" "$PATH"'
+        )
+        outcome = _exec(session, ["bash", "-lc", probe_script], timeout_mode="none")
+        if outcome.exit_code != 0 or _ENV_START not in outcome.stdout:
+            outcome = _exec(session, ["sh", "-c", probe_script], timeout_mode="none")
+        if outcome.exit_code != 0:
+            raise RuntimeError(
+                f"Failed to probe container environment (exit={outcome.exit_code}): "
+                f"{self._redact(outcome.stderr.strip())}"
+            )
+
+        lines = outcome.stdout.splitlines()
+        try:
+            start_idx = lines.index(_ENV_START)
+            end_idx = lines.index(_ENV_END, start_idx + 1)
+            fields = lines[start_idx + 1 : end_idx]
+        except ValueError:
+            fields = [line for line in lines if line.strip()][-4:]
+
+        if len(fields) < 4:
+            raise RuntimeError(
+                f"Unexpected container environment probe output: {fields!r}"
+            )
+
+        raw_arch, pwd_val, home_val, path_val = fields[0], fields[1], fields[2], fields[3]
+        arch = normalize_arch(raw_arch)
+
+        workdir = pwd_val.strip()
+        if not workdir:
+            attrs = getattr(session.container, "attrs", None) or {}
+            workdir = attrs.get("Config", {}).get("WorkingDir") or "/app"
+        home = home_val.strip() or "/root"
+        path_parts = [p for p in path_val.strip().split(":") if p]
+
+        # Probe conda testbed paths, timeout capability, and python3 availability
+        # using the enriched PATH (including conda testbed bins when present).
+        cap_script = (
+            "extra=''; "
+            "for d in /opt/miniconda3/envs/testbed/bin /opt/conda/envs/testbed/bin; do "
+            'if [ -d "$d" ]; then printf "CONDA:%s\\n" "$d"; extra="${extra:+$extra:}$d"; fi; '
+            "done; "
+            'if [ -n "$extra" ]; then PATH="$extra:/usr/local/bin:$PATH"; else PATH="/usr/local/bin:$PATH"; fi; '
+            "export PATH; "
+            'if timeout -k 1 1 true >/dev/null 2>&1; then echo "TIMEOUT:gnu"; '
+            'elif timeout 1 true >/dev/null 2>&1; then echo "TIMEOUT:basic"; '
+            'else echo "TIMEOUT:none"; fi; '
+            'if command -v python3 >/dev/null 2>&1; then echo "PYTHON3:yes"; '
+            'else echo "PYTHON3:no"; fi'
+        )
+        cap_env = {"PATH": ":".join(path_parts)} if path_parts else None
+        cap_outcome = _exec(
+            session, ["sh", "-c", cap_script], env=cap_env, timeout_mode="none"
+        )
+
+        conda_bins_added: list[str] = []
+        timeout_mode = "none"
+        has_python3 = False
+        for line in cap_outcome.stdout.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("CONDA:"):
+                conda_bin = stripped[len("CONDA:") :]
+                if conda_bin in CONDA_TESTBED_BINS and conda_bin not in path_parts:
+                    conda_bins_added.append(conda_bin)
+            elif stripped.startswith("TIMEOUT:"):
+                timeout_mode = stripped[len("TIMEOUT:") :]
+            elif stripped == "PYTHON3:yes":
+                has_python3 = True
+
+        enriched_parts: list[str] = []
+        for candidate in [*conda_bins_added, "/usr/local/bin", *path_parts]:
+            if candidate and candidate not in enriched_parts:
+                enriched_parts.append(candidate)
+
+        return ContainerEnv(
+            arch=arch,
+            raw_arch=raw_arch.strip(),
+            workdir=workdir,
+            home=home,
+            path=":".join(enriched_parts),
+            timeout_mode=timeout_mode,
+            has_python3=has_python3,
+            conda_bins_added=conda_bins_added,
+        )
+
+    def _chmod_in_container(
+        self, session: TmuxSession, mode: str, paths: list[str]
+    ) -> None:
+        outcome = _exec(
+            session, ["chmod", mode, *paths], timeout_mode="none", user="0"
+        )
+        if outcome.exit_code != 0:
+            fallback = _exec(session, ["chmod", mode, *paths], timeout_mode="none")
+            if fallback.exit_code != 0:
+                raise RuntimeError(
+                    f"chmod {mode} {' '.join(paths)} failed: "
+                    f"{self._redact(fallback.stderr.strip() or outcome.stderr.strip())}"
+                )
+
+    def _install_codex_binaries(
+        self, session: TmuxSession, arch: str
+    ) -> tuple[str, bool]:
+        codex_dir = self.codex_bin_dir / f"linux-{arch}"
+        codex_path = (codex_dir / "codex").resolve()
+        if not codex_path.is_file():
+            raise FileNotFoundError(f"Missing codex binary at {codex_dir / 'codex'}")
+
+        session.copy_to_container(
+            paths=codex_path,
+            container_dir="/usr/local/bin",
+            container_filename="codex",
+        )
+        installed_paths = ["/usr/local/bin/codex"]
+
+        code_mode_host_candidate = codex_dir / "codex-code-mode-host"
+        host_installed = False
+        if code_mode_host_candidate.is_file():
+            code_mode_host = code_mode_host_candidate.resolve()
+            session.copy_to_container(
+                paths=code_mode_host,
+                container_dir="/usr/local/bin",
+                container_filename="codex-code-mode-host",
+            )
+            installed_paths.append("/usr/local/bin/codex-code-mode-host")
+            host_installed = True
+
+        self._chmod_in_container(session, "0755", installed_paths)
+        return _sha256_file(codex_path), host_installed
+
+    def _install_court_jester_binary(
+        self, session: TmuxSession, arch: str, base_env: dict[str, str]
+    ) -> dict[str, Any]:
+        published_candidate = self.cj_bin_dir / f"linux-{arch}" / "court-jester"
+        musl_candidate = self.cj_bin_dir / f"musl-{arch}" / "court-jester"
+
+        info: dict[str, Any] = {
+            "available": False,
+            "published_binary_compatible": False,
+            "published_binary_probe_stderr": "",
+            "musl_binary_probe_stderr": "",
+            "cj_binary_provenance": "unavailable",
+            "cj_binary_sha256": None,
+            "cj_version": None,
+        }
+
+        if published_candidate.is_file():
+            published_path = published_candidate.resolve()
+            session.copy_to_container(
+                paths=published_path,
+                container_dir="/usr/local/bin",
+                container_filename="court-jester",
+            )
+            self._chmod_in_container(session, "0755", ["/usr/local/bin/court-jester"])
+            probe = _exec(
+                session,
+                ["/usr/local/bin/court-jester", "--version"],
+                env=base_env,
+                timeout_mode="none",
+            )
+            if probe.exit_code == 0:
+                info["available"] = True
+                info["published_binary_compatible"] = True
+                info["published_binary_probe_stderr"] = self._redact(probe.stderr.strip())
+                info["cj_binary_provenance"] = "v0.2.19-published-glibc"
+                info["cj_binary_sha256"] = _sha256_file(published_path)
+                info["cj_version"] = probe.stdout.strip() or None
+                return info
+            info["published_binary_probe_stderr"] = self._redact(
+                (probe.stderr or probe.stdout).strip()[:1000]
+            )
+        else:
+            info["published_binary_probe_stderr"] = (
+                f"published binary missing on host: {published_candidate}"
+            )
+
+        if self.allow_musl_fallback and musl_candidate.is_file():
+            musl_path = musl_candidate.resolve()
+            session.copy_to_container(
+                paths=musl_path,
+                container_dir="/usr/local/bin",
+                container_filename="court-jester",
+            )
+            self._chmod_in_container(session, "0755", ["/usr/local/bin/court-jester"])
+            reprobe = _exec(
+                session,
+                ["/usr/local/bin/court-jester", "--version"],
+                env=base_env,
+                timeout_mode="none",
+            )
+            if reprobe.exit_code == 0:
+                info["available"] = True
+                info["cj_binary_provenance"] = "v0.2.19-musl-compat"
+                info["cj_binary_sha256"] = _sha256_file(musl_path)
+                info["cj_version"] = reprobe.stdout.strip() or None
+                return info
+            info["musl_binary_probe_stderr"] = self._redact(
+                (reprobe.stderr or reprobe.stdout).strip()[:1000]
+            )
+
+        return info
+
+    def _snapshot_non_git_hashes(
+        self,
+        session: TmuxSession,
+        cenv: ContainerEnv,
+        base_env: dict[str, str],
+        *,
+        copy_to_snapshot: bool,
+    ) -> dict[str, str]:
+        if copy_to_snapshot:
+            _exec(
+                session,
+                ["rm", "-rf", _PRE_SNAPSHOT_DIR],
+                env=base_env,
+                timeout_mode="none",
+            )
+
+        if cenv.has_python3:
+            argv = ["python3", "-c", _CONTAINER_SNAPSHOT_PY, cenv.workdir]
+            if copy_to_snapshot:
+                argv.append(_PRE_SNAPSHOT_DIR)
+            outcome = _exec(
+                session,
+                argv,
+                workdir=cenv.workdir,
+                env=base_env,
+                timeout_sec=30,
+                timeout_mode=cenv.timeout_mode,
+            )
+            if outcome.exit_code == 0:
+                parsed = _parse_json_object(outcome.stdout)
+                if isinstance(parsed, dict):
+                    return {str(k): str(v) for k, v in parsed.items()}
+
+        # POSIX shell fallback if python3 is unavailable
+        snap_copy = ""
+        if copy_to_snapshot:
+            snap_copy = (
+                f'dest="{_PRE_SNAPSHOT_DIR}/$rel"; '
+                'mkdir -p "$(dirname "$dest")" && cp -p "$f" "$dest"; '
+            )
+        shell_script = (
+            "find . "
+            "\\( -type d \\( -name '.*' -o -name __pycache__ -o -name node_modules "
+            "-o -name venv -o -name env -o -name dist -o -name build "
+            "-o -name site-packages -o -name tests -o -name test -o -name __tests__ "
+            "-o -name '*.egg-info' \\) -prune \\) -o "
+            "\\( -type f \\( -name '*.py' -o -name '*.ts' -o -name '*.tsx' \\) -print \\) | "
+            "while IFS= read -r f; do "
+            'rel="${f#./}"; '
+            f"{snap_copy}"
+            'if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum "$f" | awk \'{print $1}\'); '
+            'else h=$(cksum "$f" | awk \'{print $1 "-" $2}\'); fi; '
+            'printf "%s\\t%s\\n" "$rel" "$h"; '
+            "done"
+        )
+        outcome = _exec(
+            session,
+            ["sh", "-c", shell_script],
+            workdir=cenv.workdir,
+            env=base_env,
+            timeout_sec=30,
+            timeout_mode=cenv.timeout_mode,
+        )
+        hashes: dict[str, str] = {}
+        for line in outcome.stdout.splitlines():
+            if "\t" not in line:
+                continue
+            rel, digest = line.split("\t", 1)
+            rel = rel.strip()
+            if rel:
+                hashes[rel] = digest.strip()
+        return hashes
+
+    def _hash_single_file(
+        self,
+        session: TmuxSession,
+        cenv: ContainerEnv,
+        base_env: dict[str, str],
+        relpath: str,
+        *,
+        copy_to_snapshot: bool = False,
+    ) -> str | None:
+        abs_path = posixpath.normpath(posixpath.join(cenv.workdir, relpath))
+        quoted_abs = shlex.quote(abs_path)
+        copy_cmd = ""
+        if copy_to_snapshot:
+            snap_dest = posixpath.normpath(posixpath.join(_PRE_SNAPSHOT_DIR, relpath))
+            copy_cmd = (
+                f"mkdir -p {shlex.quote(posixpath.dirname(snap_dest))} && "
+                f"cp -p {quoted_abs} {shlex.quote(snap_dest)} && "
+            )
+        script = (
+            f"if [ -f {quoted_abs} ]; then {copy_cmd}"
+            f"if command -v sha256sum >/dev/null 2>&1; then sha256sum {quoted_abs} | awk '{{print $1}}'; "
+            f"elif command -v python3 >/dev/null 2>&1; then python3 -c \"import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())\" {quoted_abs}; "
+            f"else cksum {quoted_abs} | awk '{{print $1 \"-\" $2}}'; fi; fi"
+        )
+        outcome = _exec(
+            session,
+            ["sh", "-c", script],
+            workdir=cenv.workdir,
+            env=base_env,
+            timeout_mode="none",
+        )
+        digest = outcome.stdout.strip()
+        return digest or None
+
+    def _snapshot_workspace(
+        self, session: TmuxSession, cenv: ContainerEnv, base_env: dict[str, str]
+    ) -> dict[str, Any]:
+        """Snapshot pre-Attempt-0 workspace state without ever inspecting /tests."""
+        git_check = _exec(
+            session,
+            [*_GIT_BASE, "rev-parse", "--is-inside-work-tree"],
+            workdir=cenv.workdir,
+            env=base_env,
+            timeout_mode="none",
+        )
+        if git_check.exit_code == 0 and git_check.stdout.strip() == "true":
+            head_res = _exec(
+                session,
+                [*_GIT_BASE, "rev-parse", "HEAD"],
+                workdir=cenv.workdir,
+                env=base_env,
+                timeout_mode="none",
+            )
+            top_res = _exec(
+                session,
+                [*_GIT_BASE, "rev-parse", "--show-toplevel"],
+                workdir=cenv.workdir,
+                env=base_env,
+                timeout_mode="none",
+            )
+            base_commit = head_res.stdout.strip() if head_res.exit_code == 0 else ""
+            git_root = top_res.stdout.strip() if top_res.exit_code == 0 else cenv.workdir
+            if base_commit:
+                _exec(
+                    session,
+                    ["rm", "-rf", _PRE_SNAPSHOT_DIR],
+                    env=base_env,
+                    timeout_mode="none",
+                )
+                status_res = _exec(
+                    session,
+                    [*_GIT_BASE, "status", "--porcelain=v1", "-uall", "--", "."],
+                    workdir=cenv.workdir,
+                    env=base_env,
+                    timeout_mode="none",
+                )
+                pre_dirty_hashes: dict[str, str] = {}
+                for raw_line in status_res.stdout.splitlines():
+                    if len(raw_line) < 4:
+                        continue
+                    path_part = raw_line[3:].strip()
+                    if " -> " in path_part:
+                        path_part = path_part.split(" -> ", 1)[1].strip()
+                    path_part = path_part.strip('"')
+                    abs_dirty = posixpath.normpath(posixpath.join(git_root, path_part))
+                    rel_dirty = posixpath.relpath(abs_dirty, cenv.workdir)
+                    if rel_dirty.startswith("../") or rel_dirty == "..":
+                        continue
+                    ok, _ = is_eligible_source_file(rel_dirty)
+                    if not ok:
+                        continue
+                    digest = self._hash_single_file(
+                        session,
+                        cenv,
+                        base_env,
+                        rel_dirty,
+                        copy_to_snapshot=True,
+                    )
+                    if digest is not None:
+                        pre_dirty_hashes[rel_dirty] = digest
+                return {
+                    "is_git_repo": True,
+                    "git_root": git_root,
+                    "base_commit": base_commit,
+                    "pre_dirty_hashes": pre_dirty_hashes,
+                    "pre_hashes": {},
+                }
+
+        pre_hashes = self._snapshot_non_git_hashes(
+            session, cenv, base_env, copy_to_snapshot=True
+        )
+        return {
+            "is_git_repo": False,
+            "git_root": None,
+            "base_commit": None,
+            "pre_dirty_hashes": {},
+            "pre_hashes": pre_hashes,
+        }
+
+    def _detect_changed_files(
+        self,
+        session: TmuxSession,
+        cenv: ContainerEnv,
+        base_env: dict[str, str],
+        snapshot: dict[str, Any],
+    ) -> tuple[list[str], list[tuple[str, str, bool]]]:
+        """Return (all_changed_relpaths, [(relpath, language, existed_before), ...])."""
+        all_changed: set[str] = set()
+        existed_before_map: dict[str, bool] = {}
+
+        if snapshot["is_git_repo"] and snapshot["base_commit"]:
+            base_commit = snapshot["base_commit"]
+            pre_dirty_hashes: dict[str, str] = snapshot["pre_dirty_hashes"]
+
+            # Diff working tree against pre-Attempt-0 base_commit (catches commits too)
+            diff_res = _exec(
+                session,
+                [
+                    *_GIT_BASE,
+                    "diff",
+                    "--name-only",
+                    "--diff-filter=ACMR",
+                    "--relative",
+                    base_commit,
+                    "--",
+                    ".",
+                ],
+                workdir=cenv.workdir,
+                env=base_env,
+                timeout_mode="none",
+            )
+            tracked_changed = [
+                line.strip() for line in diff_res.stdout.splitlines() if line.strip()
+            ]
+            # Also identify which files existed at base_commit
+            for rel in tracked_changed:
+                if rel in pre_dirty_hashes:
+                    cur_hash = self._hash_single_file(session, cenv, base_env, rel)
+                    if cur_hash is None or cur_hash == pre_dirty_hashes[rel]:
+                        continue
+                all_changed.add(rel)
+                existed_before_map[rel] = True
+
+            # Check if any file in tracked_changed was actually newly committed (didn't exist in base_commit)
+            if all_changed:
+                added_res = _exec(
+                    session,
+                    [
+                        *_GIT_BASE,
+                        "diff",
+                        "--name-only",
+                        "--diff-filter=A",
+                        "--relative",
+                        base_commit,
+                        "--",
+                        ".",
+                    ],
+                    workdir=cenv.workdir,
+                    env=base_env,
+                    timeout_mode="none",
+                )
+                for rel in added_res.stdout.splitlines():
+                    rel = rel.strip()
+                    if rel in existed_before_map and rel not in pre_dirty_hashes:
+                        existed_before_map[rel] = False
+
+            untracked_res = _exec(
+                session,
+                [*_GIT_BASE, "ls-files", "--others", "--exclude-standard"],
+                workdir=cenv.workdir,
+                env=base_env,
+                timeout_mode="none",
+            )
+            for raw_rel in untracked_res.stdout.splitlines():
+                rel = raw_rel.strip()
+                if not rel:
+                    continue
+                if rel in pre_dirty_hashes:
+                    cur_hash = self._hash_single_file(session, cenv, base_env, rel)
+                    if cur_hash is None or cur_hash == pre_dirty_hashes[rel]:
+                        continue
+                    all_changed.add(rel)
+                    existed_before_map[rel] = True
+                else:
+                    all_changed.add(rel)
+                    existed_before_map[rel] = False
+        else:
+            pre_hashes: dict[str, str] = snapshot["pre_hashes"]
+            post_hashes = self._snapshot_non_git_hashes(
+                session, cenv, base_env, copy_to_snapshot=False
+            )
+            for rel, digest in post_hashes.items():
+                if rel not in pre_hashes:
+                    all_changed.add(rel)
+                    existed_before_map[rel] = False
+                elif pre_hashes[rel] != digest:
+                    all_changed.add(rel)
+                    existed_before_map[rel] = True
+
+        sorted_all = sorted(all_changed)
+        eligible: list[tuple[str, str, bool]] = []
+        for rel in sorted_all:
+            ok, language = is_eligible_source_file(rel)
+            if ok and language is not None:
+                eligible.append((rel, language, existed_before_map.get(rel, False)))
+        return sorted_all, eligible
+
+    def _generate_diff_file(
+        self,
+        session: TmuxSession,
+        cenv: ContainerEnv,
+        base_env: dict[str, str],
+        snapshot: dict[str, Any],
+        *,
+        relpath: str,
+        existed_before: bool,
+        diff_index: int,
+    ) -> str | None:
+        if not existed_before:
+            return None
+
+        diff_path = f"/tmp/.cj_diff_{diff_index}.patch"
+        abs_path = posixpath.normpath(posixpath.join(cenv.workdir, relpath))
+        snap_path = posixpath.normpath(posixpath.join(_PRE_SNAPSHOT_DIR, relpath))
+
+        use_snapshot_diff = (
+            not snapshot["is_git_repo"]
+            or not snapshot["base_commit"]
+            or relpath in snapshot["pre_dirty_hashes"]
+        )
+
+        if not use_snapshot_diff:
+            base_commit = snapshot["base_commit"]
+            git_prefix = " ".join(shlex.quote(arg) for arg in _GIT_BASE)
+            cmd = (
+                f"{git_prefix} diff --no-ext-diff --no-color "
+                f"--src-prefix=a/ --dst-prefix=b/ "
+                f"{shlex.quote(base_commit)} -- {shlex.quote(relpath)} "
+                f"> {shlex.quote(diff_path)} && test -s {shlex.quote(diff_path)}"
+            )
+        else:
+            cmd = (
+                f"if [ -f {shlex.quote(snap_path)} ]; then "
+                f"diff -u -L {shlex.quote('a/' + relpath)} -L {shlex.quote('b/' + relpath)} "
+                f"{shlex.quote(snap_path)} {shlex.quote(abs_path)} > {shlex.quote(diff_path)}; "
+                f"rc=$?; if [ $rc -eq 1 ] && [ -s {shlex.quote(diff_path)} ]; then exit 0; fi; "
+                f"rm -f {shlex.quote(diff_path)}; exit 1; "
+                f"else exit 1; fi"
+            )
+
+        outcome = _exec(
+            session,
+            ["sh", "-c", cmd],
+            workdir=cenv.workdir,
+            env=base_env,
+            timeout_sec=15,
+            timeout_mode=cenv.timeout_mode,
+        )
+        return diff_path if outcome.exit_code == 0 else None
+
+    def _run_codex_exec(
+        self,
+        session: TmuxSession,
+        cenv: ContainerEnv,
+        base_env: dict[str, str],
+        *,
+        prompt: str,
+        timeout_sec: float,
+        logging_dir: Path | None,
+        log_prefix: str,
+    ) -> dict[str, Any]:
+        cmd = [
+            "/usr/local/bin/codex",
+            "exec",
+            "--json",
+            "-c",
+            "mcp_servers={}",
+            "--disable",
+            "plugins",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--color",
+            "never",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "--model",
+            self.model_name,
+            "-c",
+            f'model_reasoning_effort="{self.reasoning_effort}"',
+            "--",
+            prompt,
+        ]
+        outcome = _exec(
+            session,
+            cmd,
+            workdir=cenv.workdir,
+            env=base_env,
+            timeout_sec=timeout_sec,
+            timeout_mode=cenv.timeout_mode,
+        )
+        self._write_log(logging_dir, f"{log_prefix}.stdout.jsonl", outcome.stdout)
+        self._write_log(logging_dir, f"{log_prefix}.stderr.log", outcome.stderr)
+
+        in_tok, out_tok, cached_tok, json_errors = _parse_codex_jsonl_usage(
+            outcome.stdout
+        )
+        error_summary: str | None = None
+        if outcome.timed_out:
+            error_summary = f"codex exec timed out after {int(timeout_sec)}s"
+        elif outcome.exit_code != 0:
+            stderr_last = (
+                outcome.stderr.strip().splitlines()[-1]
+                if outcome.stderr.strip()
+                else ""
+            )
+            err_detail = "; ".join(json_errors[:2]) or stderr_last
+            error_summary = self._redact(
+                f"codex exec exited with code {outcome.exit_code}"
+                + (f": {err_detail[:300]}" if err_detail else "")
+            )
+        elif json_errors:
+            error_summary = self._redact("; ".join(json_errors[:2]))
+
+        return {
+            "exit_code": outcome.exit_code,
+            "timed_out": outcome.timed_out,
+            "duration_ms": outcome.duration_ms,
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "cached_input_tokens": cached_tok,
+            "error": error_summary,
+        }
+
+    def _run_verify_round(
+        self,
+        session: TmuxSession,
+        cenv: ContainerEnv,
+        base_env: dict[str, str],
+        snapshot: dict[str, Any],
+        *,
+        eligible_files: list[tuple[str, str, bool]],
+        round_num: int,
+        logging_dir: Path | None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Run court-jester verify on eligible files; return (summaries, feedback_items)."""
+        verify_env = dict(base_env)
+        verify_env["COURT_JESTER_VERIFY_PYTHON_TIMEOUT_SECONDS"] = "10"
+        verify_env["COURT_JESTER_VERIFY_TYPESCRIPT_TIMEOUT_SECONDS"] = "25"
+
+        summaries: list[dict[str, Any]] = []
+        feedback_items: list[dict[str, Any]] = []
+
+        for idx, (relpath, language, existed_before) in enumerate(
+            eligible_files[: self.max_verify_files]
+        ):
+            abs_path = posixpath.normpath(posixpath.join(cenv.workdir, relpath))
+            diff_index = (round_num - 1) * max(1, self.max_verify_files) + idx
+            diff_path = self._generate_diff_file(
+                session,
+                cenv,
+                base_env,
+                snapshot,
+                relpath=relpath,
+                existed_before=existed_before,
+                diff_index=diff_index,
+            )
+
+            cmd = [
+                "/usr/local/bin/court-jester",
+                "verify",
+                "--file",
+                abs_path,
+                "--language",
+                language,
+                "--project-dir",
+                cenv.workdir,
+                "--report-level",
+                "minimal",
+            ]
+            if diff_path is not None:
+                cmd.extend(["--diff-file", diff_path])
+
+            outcome = _exec(
+                session,
+                cmd,
+                workdir=cenv.workdir,
+                env=verify_env,
+                timeout_sec=self.verify_timeout_sec,
+                timeout_mode=cenv.timeout_mode,
+            )
+            parsed = _parse_json_object(outcome.stdout)
+            if logging_dir is not None:
+                if parsed is not None:
+                    self._write_json(
+                        logging_dir, f"verify_round{round_num}_{idx}.json", parsed
+                    )
+                else:
+                    self._write_json(
+                        logging_dir,
+                        f"verify_round{round_num}_{idx}.json",
+                        {
+                            "parse_error": True,
+                            "relpath": relpath,
+                            "exit_code": outcome.exit_code,
+                            "timed_out": outcome.timed_out,
+                            "stdout_tail": self._redact(outcome.stdout[-2000:]),
+                            "stderr_tail": self._redact(outcome.stderr[-2000:]),
+                        },
+                    )
+
+            summary = _summarize_verify_report(
+                parsed,
+                relpath=relpath,
+                abs_path=abs_path,
+                language=language,
+                diff_used=diff_path is not None,
+                outcome=outcome,
+            )
+            summaries.append(summary)
+            if parsed is not None:
+                feedback_items.append({"path": abs_path, "response": parsed})
+
+        return summaries, feedback_items
+
+    def _install_auth(self, session: TmuxSession, cenv: ContainerEnv) -> str:
+        resolved_auth = self.auth_path.resolve()
+        if not resolved_auth.is_file():
+            raise FileNotFoundError(
+                f"Codex auth file does not exist on host: {self.auth_path}"
+            )
+        self._extra_secrets = _extract_auth_secrets(resolved_auth)
+        codex_home_dir = posixpath.normpath(posixpath.join(cenv.home, ".codex"))
+        auth_dest = posixpath.join(codex_home_dir, "auth.json")
+
+        session.copy_to_container(
+            paths=resolved_auth,
+            container_dir=codex_home_dir,
+            container_filename="auth.json",
+        )
+        exec_user = getattr(session, "_user", "")
+        if exec_user:
+            _exec(
+                session,
+                ["chown", "-R", exec_user, codex_home_dir],
+                timeout_mode="none",
+                user="0",
+            )
+        self._chmod_in_container(session, "0700", [codex_home_dir])
+        self._chmod_in_container(session, "0600", [auth_dest])
+        return auth_dest
+
+    def _cleanup_auth_and_temp(
+        self, session: TmuxSession, container_home: str
+    ) -> bool:
+        codex_dir = posixpath.normpath(posixpath.join(container_home, ".codex"))
+        auth_file = posixpath.join(codex_dir, "auth.json")
+        cleanup_cmd = (
+            f"rm -rf {shlex.quote(auth_file)} {shlex.quote(codex_dir)} "
+            f"{shlex.quote(_PRE_SNAPSHOT_DIR)} /tmp/.cj_diff_*.patch"
+        )
+        _exec(session, ["sh", "-c", cleanup_cmd], timeout_mode="none")
+        verify_cmd = f"[ ! -e {shlex.quote(auth_file)} ]"
+        check = _exec(session, ["sh", "-c", verify_cmd], timeout_mode="none")
+        if check.exit_code != 0:
+            _exec(session, ["sh", "-c", cleanup_cmd], timeout_mode="none", user="0")
+            check = _exec(
+                session, ["sh", "-c", verify_cmd], timeout_mode="none", user="0"
+            )
+        return check.exit_code == 0
+
+    def perform_task(
+        self,
+        instruction: str,
+        session: TmuxSession,
+        logging_dir: Path | None = None,
+    ) -> AgentResult:
+        overall_start = time.monotonic()
+        timings_ms: dict[str, int] = {
+            "env_discovery_ms": 0,
+            "binary_install_ms": 0,
+            "snapshot_ms": 0,
+            "attempt0_ms": 0,
+            "verify_round1_ms": 0,
+            "attempt1_ms": 0,
+            "verify_round2_ms": 0,
+            "cleanup_ms": 0,
+            "total_ms": 0,
+        }
+        telemetry: dict[str, Any] = {
+            "schema_version": 1,
+            "agent_name": self.name(),
+            "policy": self.policy,
+            "model_name": self.model_name,
+            "reasoning_effort": self.reasoning_effort,
+            "container_arch": "unknown",
+            "container_workdir": "",
+            "container_is_git_repo": False,
+            "base_commit": None,
+            "codex_binary_sha256": None,
+            "codex_code_mode_host_installed": False,
+            "published_binary_compatible": None,
+            "published_binary_probe_stderr": "",
+            "cj_binary_provenance": "not_installed",
+            "cj_binary_sha256": None,
+            "cj_version": None,
+            "court_jester_applicable": False,
+            "changed_files_all": [],
+            "changed_source_files_eligible": [],
+            "changed_files_checked": [],
+            "court_jester_changed_files_checked": [],
+            "court_jester_verify_failures": 0,
+            "court_jester_verify_failures_final": 0,
+            "court_jester_repair_attempts": 0,
+            "repaired_after_verify_failure": False,
+            "court_jester_blocked_final": False,
+            "verify_infra_error": False,
+            "verify_round1": [],
+            "verify_round2": [],
+            "attempt0": None,
+            "attempt1": None,
+            "tokens": {
+                "attempt0_input": 0,
+                "attempt0_output": 0,
+                "attempt1_input": 0,
+                "attempt1_output": 0,
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+            },
+            "timings_ms": timings_ms,
+            "auth_cleaned": True,
+            "agent_error": None,
+            "failure_mode": FailureMode.NONE.value,
+        }
+
+        total_input_tokens = 0
+        total_output_tokens = 0
+        failure_mode = FailureMode.NONE
+        container_home = "/root"
+        auth_copied = False
+
+        try:
+            # 1. Discover container environment
+            t0 = time.monotonic()
+            cenv = self._discover_container_env(session)
+            timings_ms["env_discovery_ms"] = int(round((time.monotonic() - t0) * 1000))
+            container_home = cenv.home
+            telemetry["container_arch"] = cenv.arch
+            telemetry["container_workdir"] = cenv.workdir
+            codex_home_dir = posixpath.normpath(posixpath.join(cenv.home, ".codex"))
+            base_env = {
+                "PATH": cenv.path,
+                "HOME": cenv.home,
+                "CODEX_HOME": codex_home_dir,
+            }
+
+            # 2. Install codex (+ codex-code-mode-host) and optional court-jester
+            t1 = time.monotonic()
+            codex_sha, host_installed = self._install_codex_binaries(session, cenv.arch)
+            telemetry["codex_binary_sha256"] = codex_sha
+            telemetry["codex_code_mode_host_installed"] = host_installed
+
+            cj_available = False
+            if self.policy == "repair-loop":
+                cj_info = self._install_court_jester_binary(session, cenv.arch, base_env)
+                cj_available = bool(cj_info["available"])
+                telemetry["published_binary_compatible"] = cj_info[
+                    "published_binary_compatible"
+                ]
+                telemetry["published_binary_probe_stderr"] = cj_info[
+                    "published_binary_probe_stderr"
+                ]
+                telemetry["cj_binary_provenance"] = cj_info["cj_binary_provenance"]
+                telemetry["cj_binary_sha256"] = cj_info["cj_binary_sha256"]
+                telemetry["cj_version"] = cj_info["cj_version"]
+                if not cj_available:
+                    telemetry["verify_infra_error"] = True
+            timings_ms["binary_install_ms"] = int(round((time.monotonic() - t1) * 1000))
+
+            # 3. Snapshot pre-edit workspace state (NEVER inspects /tests)
+            t2 = time.monotonic()
+            snapshot = self._snapshot_workspace(session, cenv, base_env)
+            timings_ms["snapshot_ms"] = int(round((time.monotonic() - t2) * 1000))
+            telemetry["container_is_git_repo"] = bool(snapshot["is_git_repo"])
+            telemetry["base_commit"] = snapshot["base_commit"]
+
+            # 4. Copy auth.json INSIDE the cleanup try/finally so partial failures still clean auth
+            internal_budget_sec = (
+                self.attempt0_timeout_sec
+                + self.repair_timeout_sec
+                + max(90.0, self.verify_timeout_sec * 3.0)
+            )
+            cleanup_margin_sec = 15.0
+
+            def _remaining_budget_sec() -> float:
+                return internal_budget_sec - (time.monotonic() - overall_start)
+
+            telemetry["auth_cleaned"] = False
+            auth_copied = True
+            try:
+                self._install_auth(session, cenv)
+
+                # 5. Attempt 0 (all 3 policies)
+                attempt0 = self._run_codex_exec(
+                    session,
+                    cenv,
+                    base_env,
+                    prompt=instruction,
+                    timeout_sec=self.attempt0_timeout_sec,
+                    logging_dir=logging_dir,
+                    log_prefix="attempt0",
+                )
+                telemetry["attempt0"] = attempt0
+                timings_ms["attempt0_ms"] = attempt0["duration_ms"]
+                total_input_tokens += attempt0["input_tokens"]
+                total_output_tokens += attempt0["output_tokens"]
+                telemetry["tokens"]["attempt0_input"] = attempt0["input_tokens"]
+                telemetry["tokens"]["attempt0_output"] = attempt0["output_tokens"]
+
+                attempt0_fatal_crash = (
+                    not attempt0["timed_out"]
+                    and attempt0["exit_code"] != 0
+                    and attempt0["input_tokens"] == 0
+                    and attempt0["output_tokens"] == 0
+                )
+                if attempt0["timed_out"]:
+                    failure_mode = FailureMode.AGENT_TIMEOUT
+                    telemetry["agent_error"] = attempt0["error"]
+                elif attempt0_fatal_crash:
+                    failure_mode = FailureMode.UNKNOWN_AGENT_ERROR
+                    telemetry["agent_error"] = attempt0["error"]
+                elif attempt0["error"]:
+                    telemetry["agent_error"] = attempt0["error"]
+
+                can_continue = not attempt0["timed_out"] and not attempt0_fatal_crash
+
+                # 6. Policy branch
+                if (
+                    self.policy == "retry-once-no-verify"
+                    and can_continue
+                    and _remaining_budget_sec() > cleanup_margin_sec
+                ):
+                    retry_prompt = f"{RETRY_REFINEMENT_PROMPT_PREFIX}{instruction}"
+                    retry_timeout = min(
+                        self.repair_timeout_sec,
+                        max(10.0, _remaining_budget_sec() - cleanup_margin_sec),
+                    )
+                    attempt1 = self._run_codex_exec(
+                        session,
+                        cenv,
+                        base_env,
+                        prompt=retry_prompt,
+                        timeout_sec=retry_timeout,
+                        logging_dir=logging_dir,
+                        log_prefix="retry",
+                    )
+                    telemetry["attempt1"] = attempt1
+                    timings_ms["attempt1_ms"] = attempt1["duration_ms"]
+                    total_input_tokens += attempt1["input_tokens"]
+                    total_output_tokens += attempt1["output_tokens"]
+                    telemetry["tokens"]["attempt1_input"] = attempt1["input_tokens"]
+                    telemetry["tokens"]["attempt1_output"] = attempt1["output_tokens"]
+                    if attempt1["timed_out"]:
+                        failure_mode = FailureMode.AGENT_TIMEOUT
+                        telemetry["agent_error"] = attempt1["error"]
+
+                elif self.policy == "repair-loop" and can_continue:
+                    all_changed, eligible_round1 = self._detect_changed_files(
+                        session, cenv, base_env, snapshot
+                    )
+                    checked_round1 = [
+                        rel for rel, _, _ in eligible_round1[: self.max_verify_files]
+                    ]
+                    telemetry["changed_files_all"] = all_changed
+                    telemetry["changed_source_files_eligible"] = [
+                        rel for rel, _, _ in eligible_round1
+                    ]
+                    telemetry["changed_files_checked"] = checked_round1
+                    telemetry["court_jester_changed_files_checked"] = checked_round1
+                    telemetry["court_jester_applicable"] = len(checked_round1) > 0
+
+                    if (
+                        checked_round1
+                        and cj_available
+                        and _remaining_budget_sec() > cleanup_margin_sec
+                    ):
+                        tv1 = time.monotonic()
+                        round1_summaries, round1_feedback_items = self._run_verify_round(
+                            session,
+                            cenv,
+                            base_env,
+                            snapshot,
+                            eligible_files=eligible_round1,
+                            round_num=1,
+                            logging_dir=logging_dir,
+                        )
+                        timings_ms["verify_round1_ms"] = int(
+                            round((time.monotonic() - tv1) * 1000)
+                        )
+                        telemetry["verify_round1"] = round1_summaries
+
+                        round1_fail_count = sum(
+                            1 for s in round1_summaries if s.get("verdict") == "fail"
+                        )
+                        round1_infra_errors = sum(
+                            1 for s in round1_summaries if s.get("tool_error") is not None
+                        )
+                        telemetry["court_jester_verify_failures"] = round1_fail_count
+                        telemetry["court_jester_verify_failures_final"] = (
+                            round1_fail_count
+                        )
+                        telemetry["court_jester_blocked_final"] = round1_fail_count > 0
+                        if round1_infra_errors > 0:
+                            telemetry["verify_infra_error"] = True
+
+                        # Trigger repair ONLY on concrete verdict == "fail"
+                        failing_feedback_items = [
+                            item
+                            for item in round1_feedback_items
+                            if report_verdict(item.get("response")) == "fail"
+                        ]
+                        if (
+                            round1_fail_count > 0
+                            and failing_feedback_items
+                            and _remaining_budget_sec() > cleanup_margin_sec
+                        ):
+                            compact_feedback = format_verify_feedback(
+                                failing_feedback_items,
+                                workspace=Path(cenv.workdir),
+                                task=None,
+                                include_first_party_checklist=False,
+                            )
+                            repair_prompt = (
+                                f"Original task:\n{instruction}\n\n"
+                                "Automated verification feedback after your previous edit:\n"
+                                f"{compact_feedback}\n\n"
+                                "Fix the reported verification failures while ensuring "
+                                "all original task requirements remain satisfied."
+                            )
+                            telemetry["court_jester_repair_attempts"] = 1
+                            repair_timeout = min(
+                                self.repair_timeout_sec,
+                                max(10.0, _remaining_budget_sec() - cleanup_margin_sec),
+                            )
+                            attempt1 = self._run_codex_exec(
+                                session,
+                                cenv,
+                                base_env,
+                                prompt=repair_prompt,
+                                timeout_sec=repair_timeout,
+                                logging_dir=logging_dir,
+                                log_prefix="repair",
+                            )
+                            telemetry["attempt1"] = attempt1
+                            timings_ms["attempt1_ms"] = attempt1["duration_ms"]
+                            total_input_tokens += attempt1["input_tokens"]
+                            total_output_tokens += attempt1["output_tokens"]
+                            telemetry["tokens"]["attempt1_input"] = attempt1[
+                                "input_tokens"
+                            ]
+                            telemetry["tokens"]["attempt1_output"] = attempt1[
+                                "output_tokens"
+                            ]
+                            if attempt1["timed_out"]:
+                                failure_mode = FailureMode.AGENT_TIMEOUT
+                                telemetry["agent_error"] = attempt1["error"]
+                            elif _remaining_budget_sec() > cleanup_margin_sec:
+                                # Re-verify after repair, prioritizing Round-1 failing files first
+                                tv2 = time.monotonic()
+                                _, eligible_round2 = self._detect_changed_files(
+                                    session, cenv, base_env, snapshot
+                                )
+                                round1_failed_rels = {
+                                    str(s["relpath"])
+                                    for s in round1_summaries
+                                    if s.get("verdict") == "fail" and s.get("relpath")
+                                }
+                                prioritized_round2 = sorted(
+                                    eligible_round2,
+                                    key=lambda item: (
+                                        0 if item[0] in round1_failed_rels else 1,
+                                        item[0],
+                                    ),
+                                )
+                                round2_summaries, _ = self._run_verify_round(
+                                    session,
+                                    cenv,
+                                    base_env,
+                                    snapshot,
+                                    eligible_files=prioritized_round2,
+                                    round_num=2,
+                                    logging_dir=logging_dir,
+                                )
+                                timings_ms["verify_round2_ms"] = int(
+                                    round((time.monotonic() - tv2) * 1000)
+                                )
+                                telemetry["verify_round2"] = round2_summaries
+
+                                round2_fail_count = sum(
+                                    1
+                                    for s in round2_summaries
+                                    if s.get("verdict") == "fail"
+                                )
+                                round2_infra_errors = sum(
+                                    1
+                                    for s in round2_summaries
+                                    if s.get("tool_error") is not None
+                                )
+                                telemetry["court_jester_verify_failures_final"] = (
+                                    round2_fail_count
+                                )
+                                telemetry["court_jester_blocked_final"] = (
+                                    round2_fail_count > 0
+                                )
+                                if round2_infra_errors > 0:
+                                    telemetry["verify_infra_error"] = True
+                                telemetry["repaired_after_verify_failure"] = (
+                                    round2_fail_count == 0 and round2_infra_errors == 0
+                                )
+            finally:
+                # CRITICAL SECURITY INVARIANT: unconditionally delete auth & temp artifacts
+                tc = time.monotonic()
+                try:
+                    telemetry["auth_cleaned"] = self._cleanup_auth_and_temp(
+                        session, container_home
+                    )
+                except Exception:
+                    telemetry["auth_cleaned"] = False
+                timings_ms["cleanup_ms"] = int(round((time.monotonic() - tc) * 1000))
+
+        except FileNotFoundError as exc:
+            failure_mode = FailureMode.AGENT_INSTALLATION_FAILED
+            telemetry["agent_error"] = self._redact(str(exc))
+            if not auth_copied:
+                # Still ensure temp snapshot is cleaned if created
+                try:
+                    _exec(
+                        session,
+                        ["rm", "-rf", _PRE_SNAPSHOT_DIR],
+                        timeout_mode="none",
+                    )
+                except Exception:
+                    pass
+        except Exception as exc:
+            failure_mode = FailureMode.UNKNOWN_AGENT_ERROR
+            telemetry["agent_error"] = self._redact(f"{type(exc).__name__}: {exc}")
+        finally:
+            telemetry["tokens"]["total_input_tokens"] = total_input_tokens
+            telemetry["tokens"]["total_output_tokens"] = total_output_tokens
+            telemetry["failure_mode"] = failure_mode.value
+            timings_ms["total_ms"] = int(
+                round((time.monotonic() - overall_start) * 1000)
+            )
+            try:
+                self._write_json(logging_dir, "cj_telemetry.json", telemetry)
+            except Exception:
+                pass
+
+        return AgentResult(
+            total_input_tokens=total_input_tokens,
+            total_output_tokens=total_output_tokens,
+            failure_mode=failure_mode,
+        )

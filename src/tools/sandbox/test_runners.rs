@@ -1587,30 +1587,271 @@ fn classify_bun_failure(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PytestSection {
+    Preamble,
+    Errors,
+    Failures,
+    ShortSummary,
+    Other,
+}
+
+fn pytest_section_banner(trimmed: &str) -> Option<PytestSection> {
+    if !(trimmed.starts_with("===") && trimmed.ends_with("===")) {
+        return None;
+    }
+    let inner = trimmed.trim_matches('=').trim();
+    if inner.eq_ignore_ascii_case("ERRORS") {
+        Some(PytestSection::Errors)
+    } else if inner.eq_ignore_ascii_case("FAILURES") {
+        Some(PytestSection::Failures)
+    } else if inner.eq_ignore_ascii_case("short test summary info") {
+        Some(PytestSection::ShortSummary)
+    } else if inner.eq_ignore_ascii_case("test session starts")
+        || inner.eq_ignore_ascii_case("warnings summary")
+        || inner.starts_with("PASSES")
+    {
+        Some(PytestSection::Other)
+    } else {
+        None
+    }
+}
+
+fn is_pytest_missing_fixture_line(trimmed: &str) -> bool {
+    (trimmed.contains("fixture '") || trimmed.contains("fixture \""))
+        && trimmed.contains(" not found")
+}
+
+fn is_pytest_setup_error_line(trimmed: &str) -> bool {
+    trimmed.contains("ERROR at setup of ")
+        || (trimmed.starts_with("ERROR ") && trimmed.contains("::"))
+}
+
+fn is_pytest_conftest_import_error(trimmed: &str) -> bool {
+    trimmed.contains("ImportError while loading conftest")
+}
+
+fn is_pytest_plugin_error(trimmed: &str) -> bool {
+    trimmed.contains("PluginValidationError")
+}
+
+fn pytest_summary_has_failed_count(trimmed: &str) -> bool {
+    if !(trimmed.contains(" failed") && (trimmed.starts_with("===") || trimmed.contains(" in "))) {
+        return false;
+    }
+    let tokens: Vec<&str> = trimmed.trim_matches('=').split_whitespace().collect();
+    tokens.windows(2).any(|pair| {
+        let word = pair[1].trim_end_matches([',', '.']);
+        word == "failed" && pair[0].parse::<usize>().is_ok_and(|count| count > 0)
+    })
+}
+
+fn strip_pytest_e_prefix(trimmed: &str) -> Option<&str> {
+    trimmed
+        .strip_prefix("E   ")
+        .map(str::trim_start)
+        .filter(|rest| !rest.is_empty())
+}
+
+fn normalize_pytest_excerpt_line(line: &str) -> &str {
+    let trimmed = line.trim();
+    if trimmed.starts_with("___") && trimmed.ends_with("___") {
+        trimmed.trim_matches('_').trim()
+    } else {
+        trimmed
+    }
+}
+
+#[derive(Debug, Default)]
+struct PytestOutputAnalysis<'a> {
+    has_failed_item: bool,
+    has_test_body_assertion: bool,
+    has_conftest_import_error: bool,
+    has_plugin_error: bool,
+    has_missing_fixture: bool,
+    has_setup_error: bool,
+    has_collection_error: bool,
+    has_import_or_syntax_error: bool,
+    failed_item_lines: Vec<&'a str>,
+    test_body_assertion_lines: Vec<&'a str>,
+    test_body_error_lines: Vec<&'a str>,
+    env_primary_lines: Vec<&'a str>,
+    env_secondary_lines: Vec<&'a str>,
+}
+
+impl PytestOutputAnalysis<'_> {
+    fn has_failed_test(&self) -> bool {
+        self.has_failed_item || self.has_test_body_assertion
+    }
+}
+
+fn analyze_pytest_output(combined: &str) -> PytestOutputAnalysis<'_> {
+    let mut analysis = PytestOutputAnalysis::default();
+    let mut section = PytestSection::Preamble;
+    let mut in_error_block = false;
+
+    for trimmed in combined.lines().map(str::trim) {
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(next_section) = pytest_section_banner(trimmed) {
+            section = next_section;
+            in_error_block = section == PytestSection::Errors;
+            continue;
+        }
+        if is_pytest_conftest_import_error(trimmed) {
+            analysis.has_conftest_import_error = true;
+            in_error_block = true;
+            analysis.env_primary_lines.push(trimmed);
+            continue;
+        }
+        if is_pytest_plugin_error(trimmed) {
+            analysis.has_plugin_error = true;
+            in_error_block = true;
+            analysis.env_primary_lines.push(trimmed);
+            continue;
+        }
+        if is_pytest_missing_fixture_line(trimmed) {
+            analysis.has_missing_fixture = true;
+            analysis.env_primary_lines.push(trimmed);
+            continue;
+        }
+        if trimmed.contains("ERROR collecting ") {
+            analysis.has_collection_error = true;
+            in_error_block = true;
+            analysis
+                .env_secondary_lines
+                .push(normalize_pytest_excerpt_line(trimmed));
+            continue;
+        }
+        if is_pytest_setup_error_line(trimmed) {
+            analysis.has_setup_error = true;
+            if trimmed.contains("ERROR at setup of ") {
+                in_error_block = true;
+            }
+            analysis
+                .env_secondary_lines
+                .push(normalize_pytest_excerpt_line(trimmed));
+            continue;
+        }
+        if trimmed.starts_with("FAILED ") {
+            analysis.has_failed_item = true;
+            in_error_block = false;
+            analysis.failed_item_lines.push(trimmed);
+            continue;
+        }
+        if pytest_summary_has_failed_count(trimmed) {
+            analysis.has_failed_item = true;
+            continue;
+        }
+        if trimmed.contains("ModuleNotFoundError:")
+            || trimmed.contains("ImportError:")
+            || trimmed.contains("SyntaxError:")
+        {
+            analysis.has_import_or_syntax_error = true;
+            if section == PytestSection::Failures {
+                analysis.test_body_error_lines.push(trimmed);
+            } else {
+                analysis.env_primary_lines.push(trimmed);
+            }
+            continue;
+        }
+        if trimmed.contains("AssertionError") {
+            if section == PytestSection::Errors || in_error_block {
+                analysis.env_secondary_lines.push(trimmed);
+            } else {
+                analysis.has_test_body_assertion = true;
+                analysis.test_body_assertion_lines.push(trimmed);
+            }
+            continue;
+        }
+        if trimmed.starts_with("ERROR ") || trimmed.starts_with("ERROR:") {
+            analysis.env_secondary_lines.push(trimmed);
+            continue;
+        }
+        if strip_pytest_e_prefix(trimmed).is_some() {
+            if section == PytestSection::Errors || in_error_block {
+                analysis.env_secondary_lines.push(trimmed);
+            } else {
+                analysis.test_body_error_lines.push(trimmed);
+            }
+        }
+    }
+
+    analysis
+}
+
 fn pytest_collected_zero_tests(combined: &str) -> bool {
     let lower = combined.to_ascii_lowercase();
     (lower.contains("no tests ran") || lower.contains("collected 0 items"))
         && !lower.contains(" passed")
         && !lower.contains(" failed")
+        && !lower.contains(" error")
+        && !lower.contains("importerror while loading conftest")
+        && !lower.contains("pluginvalidationerror")
 }
 
-fn extract_pytest_failure_excerpt(combined: &str) -> Option<String> {
-    let mut parts = Vec::new();
-    for line in combined.lines().map(str::trim) {
-        if line.starts_with("FAILED ")
-            || line.starts_with("ERROR ")
-            || line.starts_with("E   ")
-            || line.contains("ModuleNotFoundError:")
-            || line.contains("ImportError:")
-            || line.contains("SyntaxError:")
-            || line.contains("AssertionError")
-        {
-            parts.push(line);
-            if parts.len() == 2 {
-                break;
+fn push_unique_pytest_excerpt<'a>(parts: &mut Vec<&'a str>, candidate: &'a str) {
+    let candidate = normalize_pytest_excerpt_line(candidate);
+    if candidate.is_empty() {
+        return;
+    }
+    let normalized_body = strip_pytest_e_prefix(candidate).unwrap_or(candidate);
+    let already_represented = parts.iter().any(|existing| {
+        *existing == candidate
+            || existing.contains(candidate)
+            || (existing.starts_with("FAILED ") && existing.contains(normalized_body))
+    });
+    if !already_represented {
+        parts.push(candidate);
+    }
+}
+
+#[cfg(test)]
+pub(super) fn extract_pytest_failure_excerpt(combined: &str) -> Option<String> {
+    let analysis = analyze_pytest_output(combined);
+    extract_pytest_failure_excerpt_from_analysis(&analysis, combined)
+}
+
+fn extract_pytest_failure_excerpt_from_analysis(
+    analysis: &PytestOutputAnalysis<'_>,
+    combined: &str,
+) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    if analysis.has_failed_test() {
+        // Prioritize real test failures (`FAILED ` items and test-body assertions/errors)
+        // and never backfill the excerpt with fixture/setup `ERROR` noise once a real
+        // test failure line has been captured.
+        'target_failures: for source in [
+            &analysis.failed_item_lines,
+            &analysis.test_body_assertion_lines,
+            &analysis.test_body_error_lines,
+        ] {
+            for line in source {
+                push_unique_pytest_excerpt(&mut parts, line);
+                if parts.len() == 2 {
+                    break 'target_failures;
+                }
             }
         }
     }
+    if parts.is_empty() {
+        'env_failures: for source in [
+            &analysis.env_primary_lines,
+            &analysis.env_secondary_lines,
+            &analysis.failed_item_lines,
+            &analysis.test_body_assertion_lines,
+            &analysis.test_body_error_lines,
+        ] {
+            for line in source {
+                push_unique_pytest_excerpt(&mut parts, line);
+                if parts.len() == 2 {
+                    break 'env_failures;
+                }
+            }
+        }
+    }
+
     if parts.is_empty() {
         let fallback = bounded_excerpt(combined, 220);
         (!fallback.is_empty()).then_some(fallback)
@@ -1674,22 +1915,62 @@ fn classify_pytest_result(
         });
     }
 
-    let has_failed_test = combined.lines().any(|line| {
-        let trimmed = line.trim();
-        trimmed.starts_with("FAILED ")
-            || (trimmed.contains(" failed")
-                && (trimmed.contains(" in ") || trimmed.starts_with("====")))
-    }) || combined.contains("AssertionError");
+    let analysis = analyze_pytest_output(&combined);
+    let has_failed_test = analysis.has_failed_test();
+
+    if analysis.has_conftest_import_error && !has_failed_test {
+        let excerpt = extract_pytest_failure_excerpt_from_analysis(&analysis, &combined)
+            .unwrap_or_else(|| "pytest failed while loading conftest.py".into());
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::Environment,
+            kind: FailureKind::ModuleLoad,
+            component: DiagnosticComponent::ModuleLoader,
+            impact: DiagnosticImpact::Blocking,
+            message: format!("pytest failed while loading conftest: {excerpt}{cmd_suffix}"),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
+
+    if analysis.has_plugin_error && !has_failed_test {
+        let excerpt = extract_pytest_failure_excerpt_from_analysis(&analysis, &combined)
+            .unwrap_or_else(|| "pytest plugin validation failed".into());
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::Environment,
+            kind: FailureKind::InvalidConfiguration,
+            component: DiagnosticComponent::AuthoritativeTestRunner,
+            impact: DiagnosticImpact::Blocking,
+            message: format!("pytest plugin configuration error: {excerpt}{cmd_suffix}"),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
+
+    if (analysis.has_missing_fixture || analysis.has_setup_error) && !has_failed_test {
+        let excerpt = extract_pytest_failure_excerpt_from_analysis(&analysis, &combined)
+            .unwrap_or_else(|| "pytest test fixture setup failed before test execution".into());
+        let headline = if analysis.has_missing_fixture {
+            "pytest missing fixture/plugin setup error"
+        } else {
+            "pytest fixture setup error before test execution"
+        };
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::Environment,
+            kind: FailureKind::InvalidConfiguration,
+            component: DiagnosticComponent::AuthoritativeTestRunner,
+            impact: DiagnosticImpact::Blocking,
+            message: format!("{headline}: {excerpt}{cmd_suffix}"),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
 
     let has_collection_error = process.exit_code == Some(2)
-        || combined.contains("ERROR collecting ")
-        || (!has_failed_test
-            && (combined.contains("ModuleNotFoundError:")
-                || combined.contains("ImportError:")
-                || combined.contains("SyntaxError:")));
+        || analysis.has_collection_error
+        || (!has_failed_test && analysis.has_import_or_syntax_error);
 
     if has_collection_error && !has_failed_test {
-        let excerpt = extract_pytest_failure_excerpt(&combined)
+        let excerpt = extract_pytest_failure_excerpt_from_analysis(&analysis, &combined)
             .unwrap_or_else(|| "pytest collection or import failed".into());
         return Some(FailureDiagnostic {
             domain: FailureDomain::Environment,
@@ -1703,7 +1984,7 @@ fn classify_pytest_result(
     }
 
     if process.exit_code == Some(4) {
-        let excerpt = extract_pytest_failure_excerpt(&combined)
+        let excerpt = extract_pytest_failure_excerpt_from_analysis(&analysis, &combined)
             .unwrap_or_else(|| "invalid pytest configuration or invocation".into());
         return Some(FailureDiagnostic {
             domain: FailureDomain::Environment,
@@ -1717,7 +1998,7 @@ fn classify_pytest_result(
     }
 
     if process.exit_code == Some(3) {
-        let excerpt = extract_pytest_failure_excerpt(&combined)
+        let excerpt = extract_pytest_failure_excerpt_from_analysis(&analysis, &combined)
             .unwrap_or_else(|| "pytest internal error".into());
         return Some(FailureDiagnostic {
             domain: FailureDomain::VerifierHarness,
@@ -1731,7 +2012,7 @@ fn classify_pytest_result(
     }
 
     if process.exit_code == Some(1) && has_failed_test {
-        let detail = extract_pytest_failure_excerpt(&combined)
+        let detail = extract_pytest_failure_excerpt_from_analysis(&analysis, &combined)
             .map(|text| format!(": {text}"))
             .unwrap_or_default();
         return Some(FailureDiagnostic {
@@ -1745,7 +2026,7 @@ fn classify_pytest_result(
         });
     }
 
-    let detail = extract_pytest_failure_excerpt(&combined)
+    let detail = extract_pytest_failure_excerpt_from_analysis(&analysis, &combined)
         .map(|text| format!(": {text}"))
         .unwrap_or_default();
     Some(FailureDiagnostic {

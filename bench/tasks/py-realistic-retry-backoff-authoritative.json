@@ -9,6 +9,7 @@
     "backoff.py"
   ],
   "verify_test_path": "tests/test_backoff.py",
+  "verify_test_quality": 8,
   "public_check_commands": [
     [
       "python3",

@@ -484,5 +484,310 @@ class SummarizeRunsTest(unittest.TestCase):
         self.assertFalse(blocked["passed"])
         self.assertIn("known_good_false_positives", blocked["failures"])
 
+    def test_paired_stats_and_slo_separate_non_verify_control_arms_from_abstentions(self) -> None:
+        from bench.common import ModelManifest, PolicyManifest, TaskManifest
+        from bench.runner import run_single
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bench_root = root / "bench"
+            fixture = bench_root / "repos" / "pair_fixture"
+            fixture.mkdir(parents=True)
+            (fixture / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+            hidden = bench_root / "evaluators" / "check.py"
+            hidden.parent.mkdir(parents=True)
+            hidden.write_text(
+                "import sys\nfrom pathlib import Path\n"
+                "text = (Path(sys.argv[1]) / 'app.py').read_text()\n"
+                "raise SystemExit(0 if 'VALUE = 2' in text else 1)\n",
+                encoding="utf-8",
+            )
+
+            task = TaskManifest(
+                id="pair-task",
+                title="Pair task",
+                repo_fixture="pair_fixture",
+                prompt="Fix VALUE",
+                language="python",
+                bucket="runtime_boundary",
+                verify_paths=["app.py"],
+                hidden_check_command=["python", "{bench_root}/evaluators/check.py", "{workspace}"],
+                expected_verify_outcome="fail",
+            )
+            model = ModelManifest(id="fake-agent", title="Fake agent", provider="fake")
+            policies = [
+                PolicyManifest(id="baseline", title="Baseline", description="", court_jester_mode="none"),
+                PolicyManifest(
+                    id="public-repair-1",
+                    title="Public repair",
+                    description="",
+                    court_jester_mode="none",
+                    max_repair_rounds=1,
+                    public_only_repair=True,
+                ),
+                PolicyManifest(
+                    id="retry-once-no-verify",
+                    title="Blind retry",
+                    description="",
+                    court_jester_mode="none",
+                    max_repair_rounds=1,
+                    blind_retry_without_verify=True,
+                    repair_feedback_style="none",
+                ),
+                PolicyManifest(
+                    id="repair-loop-verify-only",
+                    title="Verify repair",
+                    description="",
+                    court_jester_mode="required",
+                    block_on_failed_verify=True,
+                    max_repair_rounds=1,
+                    verify_only_repair=True,
+                ),
+            ]
+
+            class RepairOnVerifyProvider:
+                supports_repair = True
+
+                def apply(self, workspace, applied_task, *, feedback=None, attempt=0, history=None, env_overrides=None):
+                    from bench.providers import ProviderResult
+
+                    if feedback and "verify failed" in feedback:
+                        (workspace / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+                    return ProviderResult(changed_files=["app.py"], parsed_summary={"status": "completed"})
+
+            class FakeVerifyClient:
+                def __init__(self, binary_path=None):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return None
+
+                def call_tool(self, name, arguments):
+                    fixed = "VALUE = 2" in Path(str(arguments["file_path"])).read_text(encoding="utf-8")
+                    return {
+                        "result": {
+                            "parsed": {
+                                "schema_version": 3,
+                                "verdict": "pass" if fixed else "fail",
+                                "strength": "property_checked",
+                                "summary": {},
+                                "stages": [
+                                    {
+                                        "name": "execute",
+                                        "status": "passed" if fixed else "failed",
+                                        "duration_ms": 12,
+                                        "message": "" if fixed else "VALUE bug",
+                                    }
+                                ],
+                            }
+                        }
+                    }
+
+            out_dir = root / "matrix"
+            out_dir.mkdir()
+            with (
+                mock.patch("bench.runner.BENCH_ROOT", bench_root),
+                mock.patch("bench.runner.provider_from_manifest", return_value=RepairOnVerifyProvider()),
+                mock.patch("bench.runner.CourtJesterClient", FakeVerifyClient),
+            ):
+                for policy in policies:
+                    run_single(task, model, policy, out_dir, hidden_seed="shared-seed")
+            (out_dir / "matrix.json").write_text(
+                json.dumps(
+                    {
+                        "artifact_schema_version": 1,
+                        "verify_schema_version_required": 3,
+                        "expected_total": len(policies),
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            for control_policy in ("baseline", "public-repair-1", "retry-once-no-verify"):
+                with self.subTest(control_policy=control_policy):
+                    summary = build_summary(
+                        out_dir,
+                        control_policy,
+                        "repair-loop-verify-only",
+                        bootstrap_samples=200,
+                    )
+                    self.assertEqual(summary["slo"]["abstentions"], 0)
+                    self.assertEqual(summary["slo"]["abstention_rate"], 0.0)
+                    self.assertEqual(summary["slo"]["non_verify_completed"], 3)
+                    self.assertEqual(summary["slo"]["verify_evaluated_total"], 1)
+                    self.assertEqual(summary["confusion"]["abstentions"], 0)
+                    self.assertEqual(summary["confusion"]["labeled"], 1)
+                    self.assertEqual(summary["paired"]["eligible"], 1)
+                    self.assertEqual(summary["paired"]["ineligible"], 0)
+                    self.assertEqual(summary["paired"]["candidate_only"], 1)
+                    self.assertEqual(summary["paired"]["paired_lift"], 1.0)
+                    self.assertEqual(summary["paired"]["mcnemar_p_value"], 1.0)
+                    self.assertIsNotNone(summary["paired"]["bootstrap_ci"]["lower"])
+                    gate = evaluate_gate(
+                        summary,
+                        policy="private-beta-default",
+                        known_good_summaries=[{"confusion": {"fp": 0}}],
+                    )
+                    self.assertTrue(gate["passed"], gate)
+
+    def test_real_verify_abstention_is_not_diluted_by_non_verify_control_arms(self) -> None:
+        def make_control_row(task_id: str, policy_id: str, *, failed_provider: bool = False) -> dict[str, object]:
+            if failed_provider:
+                return {
+                    "artifact_schema_version": 1,
+                    "verify_schema_version_required": 3,
+                    "task_id": task_id,
+                    "model_id": "m1",
+                    "policy_id": policy_id,
+                    "repeat_index": 0,
+                    "hidden_seed_sha256": f"seed-{task_id}",
+                    "status": "provider_error",
+                    "failure_category": "provider_timeout",
+                    "success": False,
+                    "court_jester": {"mode": "none", "results": []},
+                    "verifier_observation": {
+                        "outcome": "abstain",
+                        "reason": "provider_timeout",
+                        "failure_stage": None,
+                        "failure_path": None,
+                        "report_schema_version": None,
+                    },
+                }
+            return {
+                "artifact_schema_version": 1,
+                "verify_schema_version_required": 3,
+                "task_id": task_id,
+                "model_id": "m1",
+                "policy_id": policy_id,
+                "repeat_index": 0,
+                "hidden_seed_sha256": f"seed-{task_id}",
+                "status": "completed",
+                "failure_category": "hidden_semantic_miss",
+                "success": False,
+                "court_jester": {"mode": "none", "results": []},
+                "verifier_observation": {
+                    "outcome": "abstain",
+                    "reason": "verify_not_run",
+                    "failure_stage": None,
+                    "failure_path": None,
+                    "report_schema_version": None,
+                },
+                "task_metadata": {"expected_verify_outcome": "fail"},
+            }
+
+        def make_verify_row(task_id: str, *, inconclusive: bool = False) -> dict[str, object]:
+            if inconclusive:
+                return {
+                    "artifact_schema_version": 1,
+                    "verify_schema_version_required": 3,
+                    "task_id": task_id,
+                    "model_id": "m1",
+                    "policy_id": "repair-loop-verify-only",
+                    "repeat_index": 0,
+                    "hidden_seed_sha256": f"seed-{task_id}",
+                    "status": "completed",
+                    "failure_category": "verify_inconclusive",
+                    "success": False,
+                    "court_jester": {
+                        "mode": "required",
+                        "results": [
+                            {
+                                "path": "app.py",
+                                "response": {
+                                    "schema_version": 3,
+                                    "verdict": "inconclusive",
+                                    "strength": "static_checked",
+                                    "summary": {},
+                                    "stages": [{"name": "execute", "status": "inconclusive", "duration_ms": 5}],
+                                },
+                            }
+                        ],
+                    },
+                    "verifier_observation": {
+                        "outcome": "abstain",
+                        "reason": "verify_inconclusive",
+                        "failure_stage": "execute",
+                        "failure_path": "app.py",
+                        "report_schema_version": 3,
+                    },
+                    "task_metadata": {"expected_verify_outcome": "fail"},
+                }
+            return {
+                "artifact_schema_version": 1,
+                "verify_schema_version_required": 3,
+                "task_id": task_id,
+                "model_id": "m1",
+                "policy_id": "repair-loop-verify-only",
+                "repeat_index": 0,
+                "hidden_seed_sha256": f"seed-{task_id}",
+                "status": "completed",
+                "failure_category": "success",
+                "success": True,
+                "court_jester": {
+                    "mode": "required",
+                    "results": [
+                        {
+                            "path": "app.py",
+                            "response": {
+                                "schema_version": 3,
+                                "verdict": "pass",
+                                "strength": "property_checked",
+                                "summary": {},
+                                "stages": [{"name": "execute", "status": "passed", "duration_ms": 5}],
+                            },
+                        }
+                    ],
+                },
+                "verifier_observation": {
+                    "outcome": "pass",
+                    "reason": "verify_passed",
+                    "failure_stage": None,
+                    "failure_path": None,
+                    "report_schema_version": 3,
+                },
+                "task_metadata": {"expected_verify_outcome": "fail"},
+            }
+
+        rows: list[dict[str, object]] = []
+        for idx in range(4):
+            tid = f"t{idx}"
+            rows.append(make_control_row(tid, "baseline", failed_provider=(idx == 3)))
+            rows.append(make_control_row(tid, "public-repair-1"))
+            rows.append(make_control_row(tid, "retry-once-no-verify"))
+            rows.append(make_verify_row(tid, inconclusive=(idx == 0)))
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "matrix.json").write_text(
+                json.dumps(
+                    {
+                        "artifact_schema_version": 1,
+                        "verify_schema_version_required": 3,
+                        "expected_total": len(rows),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            for idx, row in enumerate(rows):
+                cell = root / f"cell-{idx}"
+                cell.mkdir()
+                (cell / "result.json").write_text(json.dumps(row), encoding="utf-8")
+            summary = build_summary(root, "baseline", "repair-loop-verify-only", bootstrap_samples=100)
+
+        # 11 completed non-verify rows; 5 remaining rows (4 verify + 1 baseline provider_timeout).
+        # 2 real abstentions (t0 verify_inconclusive + t3 baseline provider_timeout) -> 2/5 = 0.4, NOT 2/16!
+        self.assertEqual(summary["slo"]["non_verify_completed"], 11)
+        self.assertEqual(summary["slo"]["verify_evaluated_total"], 5)
+        self.assertEqual(summary["slo"]["abstentions"], 2)
+        self.assertAlmostEqual(summary["slo"]["abstention_rate"], 0.4)
+        self.assertEqual(summary["paired"]["eligible"], 2)
+        self.assertEqual(summary["paired"]["ineligible"], 2)
+        self.assertEqual(summary["paired"]["candidate_only"], 2)
+        self.assertEqual(summary["paired"]["paired_lift"], 1.0)
+
 if __name__ == "__main__":
     unittest.main()

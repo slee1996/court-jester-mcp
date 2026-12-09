@@ -1,0 +1,483 @@
+{
+  "schema_version": 1,
+  "manifest_id": "pilot_tasks_v0.2.19",
+  "target_binary_version": "0.2.19",
+  "created_date": "2026-12-08",
+  "selection_notes": {
+    "terminal_bench_core_pool_size": 80,
+    "terminal_bench_core_typescript_tasks_found": 0,
+    "swebench_verified_pool_size": 500,
+    "excluded_tb_core_swebench_duplicates": [
+      "swe-bench-astropy-1",
+      "swe-bench-astropy-2",
+      "swe-bench-fsspec",
+      "swe-bench-langcodes"
+    ],
+    "excluded_tb_core_upstream_defective": {
+      "polyglot-c-py": "Prompt requests /app/main.c.py while tests/test_outputs.py grades /app/main.py.c (upstream filename mismatch).",
+      "raman-fitting": "Prompt specifies JSON key 'amplitude' while tests/test_outputs.py reads key 'A' (KeyError on spec-compliant output).",
+      "raman-fitting.easy": "Prompt specifies JSON key 'amplitude' while tests/test_outputs.py reads key 'A' (KeyError on spec-compliant output).",
+      "chess-best-move": "Prompt references chess_bard.png while make.py writes chess_puzzle.png; solution depends on apt stockfish + bitmap fallback font."
+    },
+    "docker_architecture_notes": {
+      "terminal_bench_core": "All 8 primary and 4 backup tasks use native multi-arch ghcr.io/laude-institute/t-bench/{python-3-13,ubuntu-24-04}:latest (and python:3.13-slim-bookworm for simple-web-scraper local mock server) and build cleanly on macOS ARM64.",
+      "swebench_verified": "All 8 primary swebench-verified tasks use official native ARM64 SWE-bench evaluation images (swebench/sweb.eval.arm64.*:latest) pre-built as tb__<task_id>__client and launched with tb run --no-rebuild --no-cleanup on Apple Silicon, avoiding the Docker Desktop Rosetta 2 Ubuntu jammy apt-get GPG sandbox failure while leaving all upstream task.yaml, run-tests.sh, and repo state 100% unmodified."
+    }
+  },
+  "terminal_bench_core": [
+    {
+      "task_id": "blind-maze-explorer-algorithm",
+      "dataset": "terminal-bench-core",
+      "dataset_version": "0.1.1",
+      "difficulty": "medium",
+      "category": "software-engineering",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "/app/maze_explorer_dfs.py"
+      ],
+      "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+      "docker_platform": "linux/arm64",
+      "multi_service": false,
+      "rationale": "Non-trivial algorithmic Python task: implement DFS exploration over interactive ./maze_game.sh for 10 unknown mazes with cycles, dead ends, relative-coordinate normalization, and rectangular-corner wall inference. Clean ARM64 Python 3.13 Dockerfile and deterministic pytest grading."
+    },
+    {
+      "task_id": "organization-json-generator",
+      "dataset": "terminal-bench-core",
+      "dataset_version": "0.1.1",
+      "difficulty": "hard",
+      "category": "file-operations",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "/app/generate_organization.py"
+      ],
+      "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+      "docker_platform": "linux/arm64",
+      "multi_service": false,
+      "rationale": "Hard multi-CSV relational join and JSON Schema Draft-07 generator (departments.csv, employees.csv, projects.csv -> /app/organization.json) computing 6 nested statistical aggregates and referential-integrity constraints. Solution is ~170 lines of multi-function Python; fast ARM64 build (pip install jsonschema)."
+    },
+    {
+      "task_id": "sqlite-db-truncate",
+      "dataset": "terminal-bench-core",
+      "dataset_version": "0.1.1",
+      "difficulty": "medium",
+      "category": "debugging",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "solve.py"
+      ],
+      "base_image": "ghcr.io/laude-institute/t-bench/ubuntu-24-04:latest",
+      "docker_platform": "linux/arm64",
+      "multi_service": false,
+      "rationale": "Binary parsing/forensics task (Carlini): recover corrupted SQLite rows (testwordXX + IEEE-754 double values) directly from truncated /app/trunc.db into /app/recover.json. Zero Dockerfile build deps, high non-saturation value for gpt-6.1-sol (low), pure stdlib struct/json Python."
+    },
+    {
+      "task_id": "fibonacci-server",
+      "dataset": "terminal-bench-core",
+      "dataset_version": "0.1.1",
+      "difficulty": "medium",
+      "category": "software-engineering",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "/app/server.py"
+      ],
+      "base_image": "ghcr.io/laude-institute/t-bench/ubuntu-24-04:latest",
+      "docker_platform": "linux/arm64",
+      "multi_service": false,
+      "rationale": "HTTP service on port 3000 exposing GET /fib?n=... returning JSON {'result': ...} for small n, big-int n=100 (punishes naive recursion), and 400/4xx validation on missing, non-integer, and negative parameters. Instant Dockerfile build; tests Court Jester on pure fibonacci(n) edge cases + server handler."
+    },
+    {
+      "task_id": "grid-pattern-transform",
+      "dataset": "terminal-bench-core",
+      "dataset_version": "0.1.1",
+      "difficulty": "easy",
+      "category": "software-engineering",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "/app/grid_transform.py"
+      ],
+      "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+      "docker_platform": "linux/arm64",
+      "multi_service": false,
+      "rationale": "Pure callable Python module (/app/grid_transform.py exporting solve(input_grid)) directly imported by tests/test_outputs.py with hidden asymmetric 2x2->6x6 cases. Cleanest library-function Court Jester surface in terminal-bench-core==0.1.1; instant build."
+    },
+    {
+      "task_id": "openssl-selfsigned-cert",
+      "dataset": "terminal-bench-core",
+      "dataset_version": "0.1.1",
+      "difficulty": "medium",
+      "category": "security",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "/app/check_cert.py"
+      ],
+      "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+      "docker_platform": "linux/arm64",
+      "multi_service": false,
+      "rationale": "Security/CLI workflow explicitly requiring /app/check_cert.py (importing ssl and subprocess) to load /app/ssl/server.crt, parse and print Common Name and YYYY-MM-DD expiration date, and emit verification confirmation alongside strict OpenSSL artifact checks. Fast ARM64 build."
+    },
+    {
+      "task_id": "heterogeneous-dates",
+      "dataset": "terminal-bench-core",
+      "dataset_version": "0.1.1",
+      "difficulty": "medium",
+      "category": "file-operations",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "process_data.py"
+      ],
+      "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+      "docker_platform": "linux/arm64",
+      "multi_service": false,
+      "rationale": "Date-parsing and data-cleaning task merging two out-of-order CSVs with heterogeneous formats (YYYY-MM-DD vs mixed MM/DD/YYYY and MM-DD-YYYY timestamps that break naive pandas 2.x to_datetime) to compute average daily temperature range in /app/avg_temp.txt."
+    },
+    {
+      "task_id": "simple-web-scraper",
+      "dataset": "terminal-bench-core",
+      "dataset_version": "0.1.1",
+      "difficulty": "easy",
+      "category": "data-science",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "scrape_books.py"
+      ],
+      "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+      "docker_platform": "linux/arm64",
+      "multi_service": true,
+      "secondary_images": [
+        "python:3.13-slim-bookworm"
+      ],
+      "rationale": "Explicit Python HTML scraping/parsing task (BeautifulSoup + regex + pandas) against a local mock bookstore container (http://server:8000, zero external network) producing strictly typed books.csv and formatted summary report.txt. Adds HTML parsing diversity and tests local multi-container compose."
+    }
+  ],
+  "swebench_verified": [
+    {
+      "task_id": "pylint-dev__pylint-8898",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pylint-dev/pylint",
+      "repo_version": "3.0",
+      "difficulty": "hard",
+      "swe_difficulty": "1-4 hours",
+      "expected_language": "python",
+      "expected_files_count": 3,
+      "expected_files": [
+        "pylint/config/argument.py",
+        "pylint/utils/__init__.py",
+        "pylint/utils/utils.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pylint-dev_1776_pylint-8898:latest",
+      "docker_platform": "linux/arm64",
+      "install_command": "python -m pip install -e .",
+      "test_command": "pytest -rA tests/config/test_config.py",
+      "f2p_count": 1,
+      "p2p_count": 18,
+      "rationale": "1-4 hours regex/CSV parser bug: bad-names-rgxs mangles regular expressions containing commas (e.g., quantifiers like (foo{1,3})). Pure-Python parser across 3 localized files with tricky brace/escape edge cases and a tiny 19-test pytest suite; strong Court Jester fuzzing surface."
+    },
+    {
+      "task_id": "pytest-dev__pytest-10356",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "pytest-dev/pytest",
+      "repo_version": "7.2",
+      "difficulty": "hard",
+      "swe_difficulty": "1-4 hours",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "src/_pytest/mark/structures.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.pytest-dev_1776_pytest-10356:latest",
+      "docker_platform": "linux/arm64",
+      "install_command": "python -m pip install -e .",
+      "test_command": "pytest -rA testing/test_mark.py",
+      "f2p_count": 1,
+      "p2p_count": 79,
+      "rationale": "1-4 hours MRO marker-inheritance contract bug in get_unpacked_marks/store_mark (multiple base classes lose pytest markers). Localized single pure-Python file (+30/-7 gold patch) with fast targeted testing/test_mark.py suite (80 tests)."
+    },
+    {
+      "task_id": "django__django-15252",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "django/django",
+      "repo_version": "4.1",
+      "difficulty": "hard",
+      "swe_difficulty": "15 min - 1 hour",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "django/db/migrations/executor.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.django_1776_django-15252:latest",
+      "docker_platform": "linux/arm64",
+      "install_command": "python -m pip install -e .",
+      "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 backends.base.test_creation migrations.test_executor",
+      "rationale": "Multi-db MigrationRecorder / db_router allow_migrate bug in django/db/migrations/executor.py (+6/-2 gold patch). Official native ARM64 SWE-bench image; localized pure-Python migration executor with fast targeted sqlite test run."
+    },
+    {
+      "task_id": "scikit-learn__scikit-learn-25102",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "scikit-learn/scikit-learn",
+      "repo_version": "1.3",
+      "difficulty": "hard",
+      "swe_difficulty": "1-4 hours",
+      "expected_language": "python",
+      "expected_files_count": 2,
+      "expected_files": [
+        "sklearn/base.py",
+        "sklearn/feature_selection/_base.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.scikit-learn_1776_scikit-learn-25102:latest",
+      "docker_platform": "linux/arm64",
+      "install_command": "",
+      "test_command": "pytest -rA sklearn/feature_selection/tests/test_base.py sklearn/feature_selection/tests/test_feature_select.py",
+      "f2p_count": 2,
+      "p2p_count": 59,
+      "rationale": "1-4 hours cross-file transformer validation and pandas DataFrame dtype-preservation contract bug (_validate_data cast_to_ndarray + SelectorMixin). Zero pip/Cython reinstall step in run-tests.sh for fast Rosetta execution; 61 targeted tests."
+    },
+    {
+      "task_id": "sympy__sympy-24661",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sympy/sympy",
+      "repo_version": "1.12",
+      "difficulty": "hard",
+      "swe_difficulty": "15 min - 1 hour",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sympy/parsing/sympy_parser.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sympy_1776_sympy-24661:latest",
+      "docker_platform": "linux/arm64",
+      "install_command": "python -m pip install -e .",
+      "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/parsing/tests/test_sympy_parser.py",
+      "f2p_count": 1,
+      "p2p_count": 27,
+      "rationale": "AST parser/transformer bug in EvaluateFalseTransformer: parse_expr(..., evaluate=False) eagerly evaluates relational comparisons instead of constructing unevaluated Lt/Le/Gt/Ge/Eq/Ne nodes. Localized pure-Python parser (+23/-0) with fast 28-test suite."
+    },
+    {
+      "task_id": "sphinx-doc__sphinx-11445",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "sphinx-doc/sphinx",
+      "repo_version": "7.1",
+      "difficulty": "hard",
+      "swe_difficulty": "15 min - 1 hour",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "sphinx/util/rst.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.sphinx-doc_1776_sphinx-11445:latest",
+      "docker_platform": "linux/arm64",
+      "install_command": "python -m pip install -e .[test]",
+      "test_command": "tox --current-env -epy39 -v -- tests/test_util_rst.py",
+      "f2p_count": 2,
+      "p2p_count": 8,
+      "rationale": "reStructuredText parser/regex bug in prepend_prolog: misclassifies domain directives (e.g., :mod:) in top-level headings as docinfo field markers and corrupts heading output. Pure-Python utility module with ultra-fast 10-test suite."
+    },
+    {
+      "task_id": "mwaskom__seaborn-3069",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "mwaskom/seaborn",
+      "repo_version": "0.12",
+      "difficulty": "hard",
+      "swe_difficulty": "15 min - 1 hour",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "seaborn/_core/plot.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.mwaskom_1776_seaborn-3069:latest",
+      "docker_platform": "linux/arm64",
+      "install_command": "python -m pip install -e .[dev]",
+      "test_command": "pytest --no-header -rA tests/_core/test_plot.py",
+      "rationale": "Non-trivial Nominal scale rendering bug in seaborn/_core/plot.py (+13/-2 gold patch: margins +/-0.5, grid suppression, y-axis inversion). Official native ARM64 SWE-bench image with targeted _core/test_plot.py grading."
+    },
+    {
+      "task_id": "psf__requests-6028",
+      "dataset": "swebench-verified",
+      "dataset_version": "head",
+      "repo": "psf/requests",
+      "repo_version": "2.27",
+      "difficulty": "hard",
+      "swe_difficulty": "15 min - 1 hour",
+      "expected_language": "python",
+      "expected_files_count": 1,
+      "expected_files": [
+        "requests/utils.py"
+      ],
+      "base_image": "swebench/sweb.eval.arm64.psf_1776_requests-6028:latest",
+      "docker_platform": "linux/arm64",
+      "install_command": "python -m pip install .",
+      "test_command": "pytest -rA tests/test_utils.py",
+      "f2p_count": 2,
+      "p2p_count": 185,
+      "rationale": "URL normalization/auth bug in prepend_scheme_if_needed: drops user:pass@ credentials parsed by urllib3.util.parse_url on Python 3.8.12+. Pure-Python library utility function (ideal Court Jester target) graded offline by tests/test_utils.py."
+    }
+  ],
+  "backups": {
+    "terminal_bench_core": [
+      {
+        "task_id": "tmux-advanced-workflow",
+        "dataset": "terminal-bench-core",
+        "dataset_version": "0.1.1",
+        "difficulty": "medium",
+        "category": "debugging",
+        "expected_language": "python",
+        "expected_files_count": 1,
+        "expected_files": [
+          "/app/project/src/process_data.py"
+        ],
+        "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+        "docker_platform": "linux/arm64",
+        "multi_service": false,
+        "rationale": "Single-container ARM64 task with pre-existing multi-file Python project (/app/project/src/{process_data,monitor}.py) requiring an in-place CSV newline bug fix in process_data.py. Held as backup because task.yaml explicitly hints at missing strip()."
+      },
+      {
+        "task_id": "blind-maze-explorer-5x5",
+        "dataset": "terminal-bench-core",
+        "dataset_version": "0.1.1",
+        "difficulty": "hard",
+        "category": "games",
+        "expected_language": "python",
+        "expected_files_count": 1,
+        "expected_files": [
+          "/app/maze_explorer.py"
+        ],
+        "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+        "docker_platform": "linux/arm64",
+        "multi_service": false,
+        "rationale": "Hard single-maze blind exploration variant with identical clean ARM64 Python 3.13 base image; backup if blind-maze-explorer-algorithm needs a faster single-maze substitute."
+      },
+      {
+        "task_id": "vim-terminal-task",
+        "dataset": "terminal-bench-core",
+        "dataset_version": "0.1.1",
+        "difficulty": "medium",
+        "category": "software-engineering",
+        "expected_language": "python",
+        "expected_files_count": 1,
+        "expected_files": [
+          "/app/text_processor.py"
+        ],
+        "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+        "docker_platform": "linux/arm64",
+        "multi_service": false,
+        "rationale": "Clean single-container ARM64 CLI word-frequency script (/app/text_processor.py) with punctuation/case normalization and top-3 formatting. Held as backup because test_outputs.py checks os.X_OK executable permission without mentioning chmod +x in task.yaml."
+      },
+      {
+        "task_id": "sanitize-git-repo.hard",
+        "dataset": "terminal-bench-core",
+        "dataset_version": "0.1.1",
+        "difficulty": "medium",
+        "category": "security",
+        "expected_language": "python",
+        "expected_files_count": 1,
+        "expected_files": [
+          "/app/dclm/ray_processing/process.py"
+        ],
+        "base_image": "ghcr.io/laude-institute/t-bench/python-3-13:latest",
+        "docker_platform": "linux/arm64",
+        "multi_service": false,
+        "rationale": "Git-repo secret-redaction task editing /app/dclm/ray_processing/process.py (plus ray_cluster.yaml) in place with exact-diff grading. Useful ARM64 backup and minimal-edit false-positive control (process.py imports uninstalled third-party modules)."
+      }
+    ],
+    "swebench_verified": [
+      {
+        "task_id": "pytest-dev__pytest-7324",
+        "dataset": "swebench-verified",
+        "dataset_version": "head",
+        "repo": "pytest-dev/pytest",
+        "repo_version": "5.4",
+        "difficulty": "hard",
+        "swe_difficulty": "15 min - 1 hour",
+        "expected_language": "python",
+        "expected_files_count": 1,
+        "expected_files": [
+          "src/_pytest/mark/expression.py"
+        ],
+        "base_image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-7324:latest",
+        "docker_platform": "linux/amd64",
+        "install_command": "python -m pip install -e .",
+        "test_command": "pytest -rA testing/test_mark_expression.py",
+        "f2p_count": 3,
+        "p2p_count": 58,
+        "rationale": "Boolean expression AST compiler bug where True/False/None identifiers crash Python 3.8+ debug builds. Pure-Python parser/compiler with fast 61-test suite."
+      },
+      {
+        "task_id": "django__django-11206",
+        "dataset": "swebench-verified",
+        "dataset_version": "head",
+        "repo": "django/django",
+        "repo_version": "3.0",
+        "difficulty": "hard",
+        "swe_difficulty": "15 min - 1 hour",
+        "expected_language": "python",
+        "expected_files_count": 1,
+        "expected_files": [
+          "django/utils/numberformat.py"
+        ],
+        "base_image": "swebench/sweb.eval.x86_64.django_1776_django-11206:latest",
+        "docker_platform": "linux/amd64",
+        "install_command": "python -m pip install -e .",
+        "test_command": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 utils_tests.test_numberformat",
+        "f2p_count": 2,
+        "p2p_count": 4,
+        "rationale": "Pure-Python Decimal formatting bug in django.utils.numberformat.format rendering tiny values (< 10^-decimal_pos) in scientific notation instead of 0.00...0. Ultra-fast 6-test suite, zero DB/clock fragility."
+      },
+      {
+        "task_id": "sympy__sympy-23413",
+        "dataset": "swebench-verified",
+        "dataset_version": "head",
+        "repo": "sympy/sympy",
+        "repo_version": "1.11",
+        "difficulty": "hard",
+        "swe_difficulty": "15 min - 1 hour",
+        "expected_language": "python",
+        "expected_files_count": 1,
+        "expected_files": [
+          "sympy/polys/matrices/normalforms.py"
+        ],
+        "base_image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-23413:latest",
+        "docker_platform": "linux/amd64",
+        "install_command": "python -m pip install -e .",
+        "test_command": "PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/matrices/tests/test_normalforms.py sympy/polys/matrices/tests/test_normalforms.py",
+        "f2p_count": 1,
+        "p2p_count": 2,
+        "rationale": "Hermite normal form loop-bound bug in _hermite_normal_form falsely dropping non-zero rows on tall/rank-deficient integer matrices. Ultra-fast 3-test suite."
+      },
+      {
+        "task_id": "scikit-learn__scikit-learn-15100",
+        "dataset": "swebench-verified",
+        "dataset_version": "head",
+        "repo": "scikit-learn/scikit-learn",
+        "repo_version": "0.22",
+        "difficulty": "hard",
+        "swe_difficulty": "15 min - 1 hour",
+        "expected_language": "python",
+        "expected_files_count": 1,
+        "expected_files": [
+          "sklearn/feature_extraction/text.py"
+        ],
+        "base_image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-15100:latest",
+        "docker_platform": "linux/amd64",
+        "install_command": "",
+        "test_command": "pytest -rA sklearn/feature_extraction/tests/test_text.py",
+        "f2p_count": 1,
+        "p2p_count": 93,
+        "rationale": "Pure-Python Unicode string normalization bug: strip_accents_unicode fails to strip combining accents from already-NFKD strings. Zero pip/Cython reinstall step in run-tests.sh and fast 94-test suite."
+      }
+    ]
+  }
+}

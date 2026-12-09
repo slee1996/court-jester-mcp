@@ -649,6 +649,7 @@ fn synthesize_plan_reexports_are_preserved() {
         classes: vec![],
         aliases: vec![],
         imports: vec![],
+        module_bindings: vec![],
         complexity: 1,
         cognitive_complexity: 0,
         max_nesting_depth: 0,

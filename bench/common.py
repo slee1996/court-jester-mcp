@@ -46,28 +46,60 @@ def iter_closure_files(root: Path) -> list[Path]:
 
 def suite_lock_projection(task_set: "TaskSetManifest", tasks: list["TaskManifest"]) -> tuple[dict[str, Any], list[dict[str, str]]]:
     closure: list[dict[str, str]] = []
+    seen_paths: set[str] = set()
+
+    def add_closure_file(path: Path) -> None:
+        if not path.is_file():
+            return
+        try:
+            rel = path.relative_to(REPO_ROOT).as_posix()
+        except ValueError:
+            rel = f"external:{path.as_posix()}"
+        if rel in seen_paths:
+            return
+        seen_paths.add(rel)
+        closure.append({"path": rel, "sha256": sha256_file(path)})
+
     for task in sorted(tasks, key=lambda t: t.id):
         manifest_path = BENCH_ROOT / "tasks" / f"{task.id}.json"
         if manifest_path.exists():
-            closure.append({"path": manifest_path.relative_to(REPO_ROOT).as_posix(), "sha256": sha256_file(manifest_path)})
+            add_closure_file(manifest_path)
         fixture = BENCH_ROOT / "repos" / task.repo_fixture
         for path in iter_closure_files(fixture):
-            closure.append({"path": path.relative_to(REPO_ROOT).as_posix(), "sha256": sha256_file(path)})
+            add_closure_file(path)
+        verify_assets_root = BENCH_ROOT / "verify_assets" / task.repo_fixture
+        for path in iter_closure_files(verify_assets_root):
+            add_closure_file(path)
         declared = list(task.verify_paths) + list(task.expected_files)
-        if task.verify_test_path:
-            declared.append(task.verify_test_path)
-        if task.gold_patch_path:
-            declared.append(task.gold_patch_path)
+        for optional_path in (
+            task.verify_test_path,
+            task.gold_patch_path,
+            task.verify_contract_path,
+            task.verify_base_file,
+        ):
+            if optional_path:
+                declared.append(optional_path)
         for raw in declared:
-            path = (fixture / raw) if not Path(raw).is_absolute() else Path(raw)
-            if path.is_file():
-                try:
-                    rel = path.relative_to(REPO_ROOT).as_posix()
-                except ValueError:
-                    rel = f"external:{path.as_posix()}"
-                entry = {"path": rel, "sha256": sha256_file(path)}
-                if entry not in closure:
-                    closure.append(entry)
+            raw_path = Path(raw)
+            candidates = (
+                [raw_path]
+                if raw_path.is_absolute()
+                else [verify_assets_root / raw_path, fixture / raw_path]
+            )
+            for candidate in candidates:
+                if candidate.is_file():
+                    add_closure_file(candidate)
+        if task.verify_base_project_dir:
+            base_dir_raw = Path(task.verify_base_project_dir)
+            base_dir_candidates = (
+                [base_dir_raw]
+                if base_dir_raw.is_absolute()
+                else [verify_assets_root / base_dir_raw, fixture / base_dir_raw]
+            )
+            for candidate_dir in base_dir_candidates:
+                if candidate_dir.is_dir():
+                    for path in iter_closure_files(candidate_dir):
+                        add_closure_file(path)
     closure.sort(key=lambda item: item["path"])
     projection = {"task_set": {"id": task_set.id, "title": task_set.title, "task_ids": sorted(task_set.task_ids), "goal": task_set.goal, "suite_kind": task_set.suite_kind, "immutable": task_set.immutable, "gate_role": task_set.gate_role, "lock_version": task_set.lock_version}, "tasks": [task.id for task in sorted(tasks, key=lambda t: t.id)], "closure": closure}
     return projection, closure
@@ -88,6 +120,15 @@ class TaskManifest:
     verify_paths: list[str]
     verify_test_path: str | None = None
     verify_tests_only: bool = False
+    verify_contract_path: str | None = None
+    verify_base_file: str | None = None
+    verify_base_project_dir: str | None = None
+    verify_engine: str | None = None
+    verify_max_calls: int | None = None
+    verify_seed: int | None = None
+    verify_timeout_seconds: float | None = None
+    verify_test_quality: int | None = None
+    verify_test_runner: str | None = None
     setup_commands: list[list[str]] = field(default_factory=list)
     setup_cache_key: str | None = None
     public_check_commands: list[list[str]] = field(default_factory=list)
@@ -172,6 +213,9 @@ def read_json(path: Path) -> dict[str, Any]:
 
 def load_task(path: Path) -> TaskManifest:
     data = read_json(path)
+    if "verify_base_path" in data:
+        alias = data.pop("verify_base_path")
+        data.setdefault("verify_base_file", alias)
     return TaskManifest(**data)
 
 

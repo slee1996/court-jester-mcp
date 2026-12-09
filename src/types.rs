@@ -577,6 +577,9 @@ pub struct ParamInfo {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub type_annotation: Option<String>,
+    /// Primitive type inferred strictly from unambiguous AST usage or default literals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inferred_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_value: Option<String>,
     /// True for Python keyword-only parameters (after `*` separator).
@@ -607,6 +610,7 @@ pub enum FunctionEffect {
     Timer,
     Io,
     MutableState,
+    CliArgs,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -648,6 +652,9 @@ pub struct FunctionInfo {
     pub invocation_target: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub returned_callables: Vec<String>,
+    /// Top-level module bindings referenced unshadowed by this function's body or parameter defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub referenced_module_bindings: Vec<String>,
 }
 
 fn ts_constraint_is_atomic(constraint: &str) -> bool {
@@ -754,6 +761,12 @@ impl FunctionInfo {
 }
 
 impl ParamInfo {
+    pub fn effective_type(&self) -> Option<&str> {
+        self.type_annotation
+            .as_deref()
+            .or(self.inferred_type.as_deref())
+    }
+
     pub fn is_variadic(&self) -> bool {
         self.variadic.is_some()
     }
@@ -808,6 +821,13 @@ pub struct ImportInfo {
     pub line: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModuleBindingInfo {
+    pub name: String,
+    pub line: usize,
+    pub end_line: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalysisResult {
     pub functions: Vec<FunctionInfo>,
@@ -815,6 +835,8 @@ pub struct AnalysisResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<TypeAliasInfo>,
     pub imports: Vec<ImportInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub module_bindings: Vec<ModuleBindingInfo>,
     pub complexity: usize,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cognitive_complexity: usize,

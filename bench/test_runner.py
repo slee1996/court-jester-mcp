@@ -55,6 +55,50 @@ class CliClientCommandContractTest(unittest.TestCase):
             [{"literal": "--reporter"}, {"project_path": "tests"}],
         )
 
+    def test_verify_forwards_contract_base_budget_project_dir_and_test_quality(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            contract = root / "contract.json"
+            base_dir = root / "reference"
+            base_dir.mkdir()
+            base_file = base_dir / "codec.py"
+            contract.write_text("{}\n", encoding="utf-8")
+            base_file.write_text("def encode(x): return x\n", encoding="utf-8")
+            client = CourtJesterClient(binary_path=Path("/tmp/court-jester"))
+            command = client._build_command(
+                "verify",
+                {
+                    "code": "def encode(x):\n    return x\n",
+                    "language": "python",
+                    "project_dir": str(root),
+                    "contract_file": str(contract),
+                    "base_file": str(base_file),
+                    "base_project_dir": str(base_dir),
+                    "verify_engine": "deterministic",
+                    "verify_max_calls": 128,
+                    "verify_seed": 7,
+                    "verify_timeout_seconds": 30,
+                    "verify_test_quality": 8,
+                    "verify_test_runner": "node",
+                },
+                root,
+            )
+
+        def flag_value(flag: str) -> str:
+            idx = command.index(flag)
+            return command[idx + 1]
+
+        self.assertEqual(flag_value("--project-dir"), str(root))
+        self.assertEqual(flag_value("--contract-file"), str(contract.resolve()))
+        self.assertEqual(flag_value("--base-file"), str(base_file.resolve()))
+        self.assertEqual(flag_value("--base-project-dir"), str(base_dir.resolve()))
+        self.assertEqual(flag_value("--engine"), "deterministic")
+        self.assertEqual(flag_value("--max-calls"), "128")
+        self.assertEqual(flag_value("--seed"), "7")
+        self.assertEqual(flag_value("--timeout-seconds"), "30")
+        self.assertEqual(flag_value("--test-quality"), "8")
+        self.assertEqual(flag_value("--test-runner"), "node")
+
 
 
 class RunnerFailureClassificationTest(unittest.TestCase):
@@ -425,6 +469,148 @@ class VerifyFeedbackFormattingTest(unittest.TestCase):
             self.assertIn("Related call site: lib/http.ts", feedback)
             self.assertNotIn("File: lib/http.ts", feedback)
             self.assertNotIn("Evidence: Process timed out", feedback)
+
+    def test_finding_input_prefers_compact_arguments_over_large_snippet(self) -> None:
+        from bench.reporting import finding_input
+
+        huge_snippet = "import sys\n" + ("# boilerplate\n" * 1500) + "format_window_tag('day', 0)\n"
+        finding = {
+            "location": {"function": "format_window_tag"},
+            "severity": "crash",
+            "message": "tuple index out of range",
+            "repro": {
+                "arguments": [
+                    {"expression": "'day'", "json_value": "day"},
+                    {"expression": "0", "json_value": 0},
+                ],
+                "snippet": huge_snippet,
+            },
+        }
+        compact = finding_input(finding)
+        self.assertEqual(compact, '["day", 0]')
+        self.assertLess(len(compact), 64)
+
+        empty_args = {"repro": {"arguments": [], "snippet": huge_snippet}}
+        self.assertEqual(finding_input(empty_args), "[]")
+
+        input_text_finding = {"repro": {"input_text": "foo(1, 2)", "snippet": huge_snippet}}
+        self.assertEqual(finding_input(input_text_finding), "foo(1, 2)")
+
+        snippet_only = {"repro": {"snippet": "x = 1\n" * 400}}
+        excerpt = finding_input(snippet_only)
+        self.assertTrue(excerpt)
+        self.assertLessEqual(len(excerpt), 360)
+
+    def test_summarize_verify_failures_formats_contract_failure_without_leaking_base_paths(self) -> None:
+        from bench.feedback import summarize_verify_failures
+
+        report = {
+            "schema_version": 3,
+            "verdict": "fail",
+            "strength": "property_checked",
+            "summary": {},
+            "stages": [
+                {
+                    "name": "contract",
+                    "status": "failed",
+                    "duration_ms": 1200,
+                    "detail": {
+                        "failure": {
+                            "path": "pack_delta_series",
+                            "args": [[0, -1]],
+                            "expected": {"value": [0, -1]},
+                            "actual": {"value": [0, 1]},
+                            "oracle": "round_trip",
+                            "admission": "in_domain",
+                        },
+                        "replay_argv": [
+                            "court-jester",
+                            "contract",
+                            "run",
+                            "--base-file",
+                            "/secret/reference/codec.py",
+                            "--base-project-dir",
+                            "/secret/reference",
+                        ],
+                    },
+                }
+            ],
+        }
+        lines = summarize_verify_failures(report)
+        rendered = "\n".join(lines)
+        self.assertIn("Stage: contract", rendered)
+        self.assertIn("Contract failure: pack_delta_series args=[[0, -1]] [oracle=round_trip, admission=in_domain]", rendered)
+        self.assertIn("Expected: [0, -1] | Actual: [0, 1]", rendered)
+        self.assertNotIn("/secret/reference", rendered)
+        self.assertNotIn("--base-file", rendered)
+
+    def test_first_meaningful_line_and_test_stage_skip_protocol_telemetry(self) -> None:
+        from bench.feedback import first_meaningful_line, summarize_verify_failures
+
+        noisy = (
+            '{"event":"target_entered","surface_id":"pruneWindow:9"}\n'
+            '# {"event":"target_entered","surface_id":"classifyPressure:43"}\n'
+            '__COURT_JESTER_FUZZ_JSON__ {"ok":true}\n'
+            '__COURT_JESTER_TRACE__ 123\n'
+            'CJ_CONTRACT_RESULT {"verdict":"fail"}\n'
+            'AssertionError: expected 100\n'
+        )
+        self.assertEqual(first_meaningful_line(noisy), "AssertionError: expected 100")
+
+        tap_report = {
+            "schema_version": 3,
+            "verdict": "fail",
+            "strength": "property_checked",
+            "summary": {},
+            "stages": [
+                {
+                    "name": "test",
+                    "status": "failed",
+                    "duration_ms": 200,
+                    "message": (
+                        '\n{"event":"target_entered","surface_id":"pruneWindow:9"}\n'
+                        '{"event":"target_entered","surface_id":"classifyPressure:43"}\n'
+                        "Subtest: pruneWindow excludes events at exact expiry cutoff"
+                    ),
+                    "detail": {
+                        "assertion_failure": True,
+                        "diagnostics": [
+                            {
+                                "component": "authoritative_test_runner",
+                                "domain": "target_code",
+                                "impact": "gating",
+                                "kind": "assertion_failure",
+                                "message": (
+                                    "authoritative TAP test 'pruneWindow excludes events at exact expiry cutoff' "
+                                    "failed: Expected [1001, 2000], got [1000, 1001, 2000] [cmd: node --test tests/quota.test.ts]"
+                                ),
+                            }
+                        ],
+                        "stdout": (
+                            "TAP version 13\n"
+                            '# {"event":"target_entered","surface_id":"pruneWindow:9"}\n'
+                            "not ok 1 - pruneWindow excludes events at exact expiry cutoff\n"
+                            "  ---\n"
+                            "  operator: 'deepStrictEqual'\n"
+                            "  ...\n"
+                            "not ok 2 - classifyPressure handles zero limit\n"
+                            "  ---\n"
+                            "  expected: 'saturated'\n"
+                            "  actual: 'idle'\n"
+                            "  ...\n"
+                        ),
+                        "stderr": "",
+                    },
+                }
+            ],
+        }
+        rendered = "\n".join(summarize_verify_failures(tap_report))
+        self.assertNotIn("target_entered", rendered)
+        self.assertIn("authoritative TAP test 'pruneWindow excludes events at exact expiry cutoff'", rendered)
+        self.assertIn("not ok 1 - pruneWindow excludes events at exact expiry cutoff", rendered)
+        self.assertIn("not ok 2 - classifyPressure handles zero limit", rendered)
+        self.assertIn("expected: 'saturated'", rendered)
+        self.assertIn("actual: 'idle'", rendered)
 
 
 class AgentTraceConfigTest(unittest.TestCase):
@@ -1445,6 +1631,135 @@ class GoldPatchReplayTest(unittest.TestCase):
             self.assertEqual(result["status"], "completed")
             self.assertTrue(result["success"])
             self.assertEqual(result["changed_files"], ["app.py"])
+            workspace = tmp_path / "out" / result["run_id"] / "workspace"
+            self.assertFalse((workspace / "gold").exists())
+
+    def test_run_single_wires_external_contract_base_budget_project_dir_and_binary_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bench_root = tmp_path / "bench"
+            fixture = bench_root / "repos" / "contract_fixture"
+            fixture.mkdir(parents=True, exist_ok=True)
+            (fixture / "codec.py").write_text("def encode(x: int) -> int:\n    return x\n")
+            (fixture / "gold").mkdir(exist_ok=True)
+            (fixture / "gold" / "codec.patch").write_text("diff\n")
+            assets = bench_root / "verify_assets" / "contract_fixture"
+            (assets / "reference").mkdir(parents=True, exist_ok=True)
+            (assets / "tests").mkdir(parents=True, exist_ok=True)
+            (assets / "contract.json").write_text('{"schema_version": 1, "approved": true, "callables": []}\n')
+            (assets / "reference" / "codec.py").write_text("def encode(x: int) -> int:\n    return x\n")
+            (assets / "tests" / "test_codec.py").write_text("assert True\n")
+
+            task = TaskManifest(
+                id="contract-wiring-task",
+                title="",
+                repo_fixture="contract_fixture",
+                prompt="",
+                language="python",
+                bucket="contract_differential",
+                verify_paths=["codec.py"],
+                verify_test_path="tests/test_codec.py",
+                verify_contract_path="contract.json",
+                verify_base_file="reference/codec.py",
+                verify_base_project_dir="reference",
+                verify_engine="deterministic",
+                verify_max_calls=128,
+                verify_seed=1,
+                verify_timeout_seconds=30,
+                verify_test_quality=8,
+                verify_test_runner="auto",
+                uses_project_dir=True,
+                gold_patch_path="gold/codec.patch",
+            )
+            model = ModelManifest(id="noop", title="Noop", provider="noop")
+            policy = PolicyManifest(
+                id="required-final",
+                title="Required final",
+                description="",
+                court_jester_mode="required",
+                block_on_failed_verify=True,
+            )
+            captured_binary: list[Path | None] = []
+            captured_args: list[dict[str, object]] = []
+
+            class FakeClient:
+                def __init__(self, binary_path: Path | None = None) -> None:
+                    captured_binary.append(binary_path)
+
+                def __enter__(self) -> "FakeClient":
+                    return self
+
+                def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+                    return None
+
+                def call_tool(self, name: str, arguments: dict[str, object]) -> dict[str, object]:
+                    captured_args.append(dict(arguments))
+                    return {
+                        "result": {
+                            "parsed": {
+                                "schema_version": 3,
+                                "verdict": "pass",
+                                "strength": "property_checked",
+                                "summary": {},
+                                "stages": [{"name": "contract", "status": "passed", "duration_ms": 1}],
+                            }
+                        }
+                    }
+
+            pinned = tmp_path / "pinned-court-jester"
+            with (
+                mock.patch("bench.runner.BENCH_ROOT", bench_root),
+                mock.patch("bench.runner.CourtJesterClient", side_effect=FakeClient),
+            ):
+                result = run_single(task, model, policy, tmp_path / "out", binary_path=pinned)
+
+            self.assertTrue(result["success"])
+            self.assertEqual(captured_binary, [pinned])
+            self.assertEqual(len(captured_args), 1)
+            args = captured_args[0]
+            workspace = tmp_path / "out" / result["run_id"] / "workspace"
+            self.assertEqual(args["project_dir"], str(workspace))
+            self.assertEqual(args["contract_file"], str((assets / "contract.json").resolve()))
+            self.assertEqual(args["base_file"], str((assets / "reference" / "codec.py").resolve()))
+            self.assertEqual(args["base_project_dir"], str((assets / "reference").resolve()))
+            self.assertEqual(args["verify_engine"], "deterministic")
+            self.assertEqual(args["verify_max_calls"], 128)
+            self.assertEqual(args["verify_seed"], 1)
+            self.assertEqual(args["verify_timeout_seconds"], 30)
+            self.assertEqual(args["verify_test_quality"], 8)
+            self.assertEqual(args["verify_test_runner"], "auto")
+            self.assertFalse((workspace / "gold").exists())
+            self.assertFalse((workspace / "contract.json").exists())
+            self.assertFalse((workspace / "reference").exists())
+            self.assertFalse((workspace / "tests" / "test_codec.py").exists())
+
+    def test_gold_patch_mode_passes_known_good_control_without_gold_patch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bench_root = tmp_path / "bench"
+            fixture = bench_root / "repos" / "known_good_fixture"
+            fixture.mkdir(parents=True, exist_ok=True)
+            (fixture / "app.py").write_text("VALUE = 2\n")
+
+            task = TaskManifest(
+                id="known-good-control-task",
+                title="",
+                repo_fixture="known_good_fixture",
+                prompt="",
+                language="python",
+                bucket="known_good_control",
+                verify_paths=["app.py"],
+                expected_verify_outcome="pass",
+                expected_hidden_failure_without_fix=False,
+            )
+            model = ModelManifest(id="noop", title="Noop", provider="noop")
+            policy = PolicyManifest(id="baseline", title="Baseline", description="", court_jester_mode="none")
+            with mock.patch("bench.runner.BENCH_ROOT", bench_root):
+                result = run_single(task, model, policy, tmp_path / "out", use_task_gold_patches=True)
+
+            self.assertEqual(result["status"], "completed")
+            self.assertTrue(result["success"])
+            self.assertEqual(result["changed_files"], [])
 
 
 class RunnerArtifactContractTest(unittest.TestCase):

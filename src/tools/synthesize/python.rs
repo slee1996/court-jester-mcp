@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::types::{
-    AnalysisResult, ClassInfo, FunctionInfo, FuzzFunctionStatus, FuzzPlan, Language, ParamInfo,
+    AnalysisResult, ClassInfo, FunctionEffect, FunctionInfo, FuzzFunctionStatus, FuzzPlan,
+    Language, ParamInfo,
 };
 
 use super::properties::{
@@ -252,7 +253,7 @@ fn should_fuzz_python_helper(
 
     params.len() == 1
         && likely_simple_helper(&func.name)
-        && python_type_is_simple_helper_input(params[0].type_annotation.as_deref(), type_defs)
+        && python_type_is_simple_helper_input(params[0].effective_type(), type_defs)
 }
 
 fn python_selected_only_guard(code: &str) -> String {
@@ -272,7 +273,7 @@ fn should_inject_python_edge_cases(func: &FunctionInfo, params: &[&ParamInfo]) -
         || infer_python_contract(func, params).is_some()
         || params
             .iter()
-            .any(|param| !python_edge_type_name(param.type_annotation.as_deref()).is_empty())
+            .any(|param| !python_edge_type_name(param.effective_type()).is_empty())
 }
 
 pub(super) fn synthesize_python(
@@ -338,6 +339,18 @@ pub(super) fn synthesize_python(
         if callable_params.is_empty()
             && positional_variadic.is_none()
             && keyword_variadic.is_none()
+            && func.effects.contains(&FunctionEffect::CliArgs)
+        {
+            coverage.push(coverage_entry(
+                func,
+                FuzzFunctionStatus::SkippedNoFuzzableSurface,
+                Some("zero-argument CLI entrypoint depends on argv/exit semantics".into()),
+            ));
+            continue;
+        }
+        if callable_params.is_empty()
+            && positional_variadic.is_none()
+            && keyword_variadic.is_none()
             && !has_nested
             && has_noncheckable_python_zero_arg_return_contract(func)
         {
@@ -366,7 +379,7 @@ pub(super) fn synthesize_python(
 
         let has_untyped_params = callable_params
             .iter()
-            .any(|param| param.type_annotation.is_none());
+            .any(|param| param.effective_type().is_none());
         if has_untyped_params
             && !has_seed_rows
             && !(func.is_method && func.invocation_target.is_some())
@@ -385,7 +398,7 @@ pub(super) fn synthesize_python(
         // Check if we can generate values for all params
         let generators: Vec<String> = callable_params
             .iter()
-            .map(|p| python_generator(p.type_annotation.as_deref(), type_defs))
+            .map(|p| python_generator(p.effective_type(), type_defs))
             .collect();
         if generators.iter().any(|gen| gen == "_fuzz_none()") {
             coverage.push(coverage_entry(
@@ -413,7 +426,7 @@ pub(super) fn synthesize_python(
         let mut generated_parts = generators.clone();
         let rest_start = callable_params.len();
         if let Some(rest) = positional_variadic {
-            let item_generator = python_generator(rest.type_annotation.as_deref(), type_defs);
+            let item_generator = python_generator(rest.effective_type(), type_defs);
             generated_parts.push(format!(
                 "*[{} for _ in range(_fuzz_int_range(0, 2))]",
                 item_generator
@@ -455,12 +468,7 @@ pub(super) fn synthesize_python(
         let edge_case_setup = if should_inject_python_edge_cases(func, &callable_params) {
             let param_type_list: String = callable_params
                 .iter()
-                .map(|p| {
-                    format!(
-                        "\"{}\"",
-                        python_edge_type_name(p.type_annotation.as_deref())
-                    )
-                })
+                .map(|p| format!("\"{}\"", python_edge_type_name(p.effective_type())))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
@@ -517,6 +525,9 @@ for _iteration, _args in enumerate(_all_inputs):
         if _retain_corpus_input(_corpus, _behavior_signatures, _behavior_signature("passed", _result), _args) and len(_all_inputs) < _max_campaign_inputs:
             _all_inputs.append(_mutate_corpus_row(_args))
         _cj_unit_completed("{name}:{line}", _iteration, "passed")
+    except SystemExit as _sys_exit:
+        _reject += 1
+        _cj_unit_completed("{name}:{line}", _iteration, "rejected")
     except Exception as _e:
         _outside_contract = _outside_closed_domain(_args, _rejection_domains)
         _target_exception = _exception_outcome(_e, _contract_target_exception, _outside_contract, _checking_properties) == "target_exception"
@@ -592,7 +603,7 @@ else:
         let factory_positional = callable_params
             .iter()
             .filter(|param| !param.keyword_only)
-            .map(|param| python_generator(param.type_annotation.as_deref(), type_defs))
+            .map(|param| python_generator(param.effective_type(), type_defs))
             .collect::<Vec<_>>()
             .join(", ");
         let factory_keyword = callable_params
@@ -602,7 +613,7 @@ else:
                 format!(
                     "{:?}: {}",
                     param.name,
-                    python_generator(param.type_annotation.as_deref(), type_defs)
+                    python_generator(param.effective_type(), type_defs)
                 )
             })
             .collect::<Vec<_>>()
@@ -614,17 +625,16 @@ else:
                 let declaration = factory_callable_declaration(analysis, func, callable)?;
                 if declaration.params.iter().any(|param| {
                     param.is_variadic()
-                        || (param.type_annotation.is_none() && param.default_value.is_none())
+                        || (param.effective_type().is_none() && param.default_value.is_none())
                 }) {
                     return None;
                 }
                 let mut positional = Vec::new();
                 let mut keyword = Vec::new();
                 for param in declaration.params.iter().filter(|param| !param.is_variadic()) {
-                    let generated =
-                        python_generator(param.type_annotation.as_deref(), type_defs);
+                    let generated = python_generator(param.effective_type(), type_defs);
                     if generated == "_fuzz_none()"
-                        && param.type_annotation.as_deref() != Some("None")
+                        && param.effective_type() != Some("None")
                         && param.default_value.is_none()
                     {
                         return None;
@@ -699,6 +709,10 @@ for _fi in range({iters}):
             _cj_unit_completed(_active_factory_surface, _active_factory_unit, "passed")
             _active_factory_unit = None
         _factory_pass += 1
+    except SystemExit as _sys_exit:
+        if _active_factory_unit is not None:
+            _cj_unit_completed(_active_factory_surface, _active_factory_unit, "rejected")
+            _active_factory_unit = None
     except Exception as _e:
         _factory_snippet = _factory_replay_snippet("{name}", _factory_setup, _action_trace, len(_action_keys) == 1, _factory_phase, _e)
         _factory_case = [{{"factory": _factory_setup, "actions": _action_trace}}]
@@ -914,7 +928,7 @@ fn python_idempotency_check(
     if params.len() != 1 {
         return String::new();
     }
-    let param_type = params[0].type_annotation.as_deref().unwrap_or("");
+    let param_type = params[0].effective_type().unwrap_or("");
     let ret_type = func.return_type.as_deref().unwrap_or("");
     if param_type == ret_type
         && !param_type.is_empty()
@@ -940,7 +954,7 @@ fn python_boundedness_check(func: &FunctionInfo, params: &[&ParamInfo]) -> Strin
     if params.len() != 1 {
         return String::new();
     }
-    let param_type = params[0].type_annotation.as_deref().unwrap_or("");
+    let param_type = params[0].effective_type().unwrap_or("");
     let ret_type = func.return_type.as_deref().unwrap_or("");
     let types_match = (param_type == "str" && ret_type == "str")
         || (starts_with_any(param_type, &["list", "List"])
@@ -1006,7 +1020,7 @@ fn python_nullish_string_leak_check(func: &FunctionInfo, params: &[&ParamInfo]) 
     if params.len() != 1 || !has_declared_property(func, "no_nullish_string") {
         return String::new();
     }
-    let param_type = params[0].type_annotation.as_deref().unwrap_or("");
+    let param_type = params[0].effective_type().unwrap_or("");
     let ret_type = func.return_type.as_deref().unwrap_or("");
     let accepts_mapping = is_python_mapping_type(param_type);
     if ret_type == "str" && accepts_mapping {
@@ -1195,8 +1209,8 @@ fn python_symmetry_check(func: &FunctionInfo, params: &[&ParamInfo]) -> String {
     if params.len() != 2 {
         return String::new();
     }
-    let t0 = params[0].type_annotation.as_deref().unwrap_or("");
-    let t1 = params[1].type_annotation.as_deref().unwrap_or("");
+    let t0 = params[0].effective_type().unwrap_or("");
+    let t1 = params[1].effective_type().unwrap_or("");
     if t0 == t1 && !t0.is_empty() && has_declared_property(func, "symmetric") {
         "        _result_sym = _cj_invoke(_replace_args(_args, {0: _args[1], 1: _args[0]}))\n        _cj_require(\"symmetric\", _nan_eq(_result, _result_sym), lambda: f\"Not symmetric: {repr(_result)} != {repr(_result_sym)}\")".into()
     } else {
@@ -1209,7 +1223,7 @@ fn python_metamorphic_checks(func: &FunctionInfo, params: &[&ParamInfo]) -> Stri
         return String::new();
     }
     let param = params[0];
-    let param_type = param.type_annotation.as_deref().unwrap_or("").trim();
+    let param_type = param.effective_type().unwrap_or("").trim();
     let return_type = func.return_type.as_deref().unwrap_or("").trim();
     let invoke = |argument: &str| format!("_cj_invoke(_replace_args(_args, {{0: {argument}}}))");
     let mut checks = Vec::new();
@@ -1258,7 +1272,7 @@ fn synthesize_python_involution_checks(
 
     for (enc, dec) in &pairs {
         let param = enc.params.iter().find(|p| !p.is_variadic()).unwrap();
-        let gen = python_generator(param.type_annotation.as_deref(), type_defs);
+        let gen = python_generator(param.effective_type(), type_defs);
         let pair_source = serde_json::to_string(&format!(
             "({}, {})",
             python_callable_source(enc),

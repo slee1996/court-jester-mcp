@@ -234,6 +234,7 @@ fn synthesize_plan_legacy(
         classes: classes.to_vec(),
         aliases: aliases.to_vec(),
         imports: vec![],
+        module_bindings: vec![],
         complexity: 1,
         cognitive_complexity: 0,
         max_nesting_depth: 0,

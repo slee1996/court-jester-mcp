@@ -1,0 +1,11 @@
+{
+  "id": "codex-gpt-6.1-sol-low",
+  "title": "Codex CLI GPT-6.1-Sol low",
+  "provider": "codex_cli",
+  "model": "gpt-6.1-sol",
+  "reasoning_effort": "low",
+  "enabled_by_default": false,
+  "metadata": {
+    "timeout_seconds": 600
+  }
+}

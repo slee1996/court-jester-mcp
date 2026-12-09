@@ -159,6 +159,7 @@ def run_single(
     verify_network: str = "deny",
     doctor_report: dict[str, Any] | None = None,
     shadow_records: Path | None = None,
+    binary_path: Path | None = None,
 ) -> dict[str, Any]:
     hidden_seed = hidden_seed or hashlib.sha256(f"{task.id}::{model.id}::{repeat_index}".encode("utf-8")).hexdigest()
     hidden_seed_sha256 = sha256_bytes(hidden_seed.encode("utf-8"))
@@ -282,7 +283,7 @@ def run_single(
         result["failure_details"] = {"failure_reason": f"Task fixture not found: {fixture}"}
         return finish_run_result(run_dir, result, shadow_records)
     try:
-        shutil.copytree(fixture, workspace)
+        materialize_workspace(task, fixture, workspace)
     except OSError as exc:
         result["status"] = "setup_error"
         result["success"] = False
@@ -533,15 +534,21 @@ def run_single(
         if policy.court_jester_mode != "none":
             verify_output_dir = run_dir / "court_jester"
             verify_output_dir.mkdir(parents=True, exist_ok=True)
-            with CourtJesterClient() as client:
+            with CourtJesterClient(binary_path=binary_path) as client:
                 for verify_index, rel_path in enumerate(task.verify_paths):
                     arguments: dict[str, Any] = {
                         "file_path": str(workspace / rel_path),
                         "language": task.language,
                         "output_dir": str(verify_output_dir),
                     }
+                    if task.uses_project_dir:
+                        arguments["project_dir"] = str(workspace)
                     if task.verify_tests_only:
                         arguments["tests_only"] = True
+                    if task.verify_timeout_seconds is not None:
+                        arguments["verify_timeout_seconds"] = task.verify_timeout_seconds
+                    if task.verify_test_runner:
+                        arguments["verify_test_runner"] = task.verify_test_runner
                     arguments["runtime_profile"] = verify_runtime_profile
                     arguments["python_docker_image"] = python_docker_image
                     arguments["typescript_docker_image"] = typescript_docker_image
@@ -549,31 +556,66 @@ def run_single(
                     arguments["verify_network"] = verify_network
                     arguments["network_policy"] = verify_network
                     materialized_verify_paths: list[Path] = []
-                    if task.verify_tests_only:
-                        if promoted_verify_test_path is not None:
-                            arguments["test_file_path"] = str(promoted_verify_test_path)
-                        elif task.verify_test_path:
-                            verify_test_path, materialized_verify_paths = ensure_verify_test_available(
-                                task=task,
-                                workspace=workspace,
-                                relative_test_path=task.verify_test_path,
-                            )
-                            arguments["test_file_path"] = str(verify_test_path)
-                    elif verify_index == 0:
-                        # Non-tests-only verify uses helper fuzz plus an optional file-based test.
-                        # Keep the public test on the first/primary target to avoid helper-path
-                        # false positives when a helper module does not lexically define the API
-                        # symbols asserted by the public test.
-                        if promoted_verify_test_path is not None:
-                            arguments["test_file_path"] = str(promoted_verify_test_path)
-                        elif task.verify_test_path:
-                            verify_test_path, materialized_verify_paths = ensure_verify_test_available(
-                                task=task,
-                                workspace=workspace,
-                                relative_test_path=task.verify_test_path,
-                            )
-                            arguments["test_file_path"] = str(verify_test_path)
+                    tool_started = time.time()
                     try:
+                        if verify_index == 0:
+                            if task.verify_contract_path:
+                                arguments["contract_file"] = str(
+                                    resolve_verify_asset_path(
+                                        task,
+                                        task.verify_contract_path,
+                                        workspace=workspace,
+                                    )
+                                )
+                            if task.verify_base_file:
+                                arguments["base_file"] = str(
+                                    resolve_verify_asset_path(
+                                        task,
+                                        task.verify_base_file,
+                                        workspace=workspace,
+                                    )
+                                )
+                            if task.verify_base_project_dir:
+                                arguments["base_project_dir"] = str(
+                                    resolve_verify_asset_path(
+                                        task,
+                                        task.verify_base_project_dir,
+                                        workspace=workspace,
+                                        expect_dir=True,
+                                    )
+                                )
+                            if task.verify_engine:
+                                arguments["verify_engine"] = task.verify_engine
+                            if task.verify_max_calls is not None:
+                                arguments["verify_max_calls"] = task.verify_max_calls
+                            if task.verify_seed is not None:
+                                arguments["verify_seed"] = task.verify_seed
+                        if task.verify_tests_only:
+                            if promoted_verify_test_path is not None:
+                                arguments["test_file_path"] = str(promoted_verify_test_path)
+                            elif task.verify_test_path:
+                                verify_test_path, materialized_verify_paths = ensure_verify_test_available(
+                                    task=task,
+                                    workspace=workspace,
+                                    relative_test_path=task.verify_test_path,
+                                )
+                                arguments["test_file_path"] = str(verify_test_path)
+                        elif verify_index == 0:
+                            # Non-tests-only verify uses helper fuzz plus an optional file-based test.
+                            # Keep the public test on the first/primary target to avoid helper-path
+                            # false positives when a helper module does not lexically define the API
+                            # symbols asserted by the public test.
+                            if promoted_verify_test_path is not None:
+                                arguments["test_file_path"] = str(promoted_verify_test_path)
+                            elif task.verify_test_path:
+                                verify_test_path, materialized_verify_paths = ensure_verify_test_available(
+                                    task=task,
+                                    workspace=workspace,
+                                    relative_test_path=task.verify_test_path,
+                                )
+                                arguments["test_file_path"] = str(verify_test_path)
+                        if task.verify_test_quality is not None and "test_file_path" in arguments:
+                            arguments["verify_test_quality"] = task.verify_test_quality
                         tool_started = time.time()
                         response = client.call_tool("verify", arguments)
                         tool_duration_ms = int((time.time() - tool_started) * 1000)
@@ -1076,11 +1118,91 @@ def restore_workspace_from_retry_snapshot(backup_dir: Path, workspace: Path) -> 
     shutil.copytree(backup_dir, workspace)
 
 
+def workspace_excluded_relative_paths(task: TaskManifest) -> set[Path]:
+    """Return fixture-relative paths that must never leak into an agent workspace."""
+    excluded: set[Path] = {Path("gold")}
+    for raw in (
+        task.gold_patch_path,
+        task.verify_contract_path,
+        task.verify_base_file,
+        task.verify_base_project_dir,
+    ):
+        if not raw:
+            continue
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            excluded.add(candidate)
+    if task.verify_test_path and verify_asset_source(task, task.verify_test_path) is not None:
+        test_candidate = Path(task.verify_test_path)
+        if not test_candidate.is_absolute():
+            excluded.add(test_candidate)
+    return excluded
+
+
+def _is_excluded_workspace_path(rel_path: Path, excluded: set[Path]) -> bool:
+    for item in excluded:
+        if rel_path == item or item in rel_path.parents:
+            return True
+    return False
+
+
+def materialize_workspace(task: TaskManifest, fixture: Path, workspace: Path) -> None:
+    """Copy a fixture repository into an agent workspace without verifier-only answers."""
+    excluded = workspace_excluded_relative_paths(task)
+    fixture_resolved = fixture.resolve()
+
+    def ignore(current_dir: str, names: list[str]) -> set[str]:
+        current_path = Path(current_dir).resolve()
+        try:
+            rel_dir = current_path.relative_to(fixture_resolved)
+        except ValueError:
+            return set()
+        ignored: set[str] = set()
+        for name in names:
+            rel_entry = Path(name) if rel_dir == Path(".") else rel_dir / name
+            if _is_excluded_workspace_path(rel_entry, excluded):
+                ignored.add(name)
+        return ignored
+
+    shutil.copytree(fixture, workspace, ignore=ignore)
+
+
 def verify_asset_source(task: TaskManifest, relative_test_path: str) -> Path | None:
     candidate = BENCH_ROOT / "verify_assets" / task.repo_fixture / relative_test_path
     if candidate.exists():
         return candidate
     return None
+
+
+def resolve_verify_asset_path(
+    task: TaskManifest,
+    raw_path: str,
+    *,
+    workspace: Path | None = None,
+    expect_dir: bool = False,
+) -> Path:
+    """Resolve verifier-only files/directories outside the agent workspace when possible."""
+    candidate = Path(raw_path)
+
+    def matches(path: Path) -> bool:
+        return path.is_dir() if expect_dir else path.is_file()
+
+    if candidate.is_absolute():
+        if matches(candidate):
+            return candidate.resolve()
+        raise FileNotFoundError(f"Verify asset not found: {candidate}")
+
+    search_roots = [
+        BENCH_ROOT / "verify_assets" / task.repo_fixture,
+        BENCH_ROOT / "repos" / task.repo_fixture,
+    ]
+    if workspace is not None:
+        search_roots.append(workspace)
+    for root in search_roots:
+        resolved = root / candidate
+        if matches(resolved):
+            return resolved.resolve()
+    raise FileNotFoundError(f"Verify asset not found in verify_assets or fixture: {raw_path}")
 
 
 def ensure_verify_test_available(
@@ -1214,6 +1336,28 @@ def serialize_setup_result(result: WorkspaceSetupResult) -> dict[str, Any]:
     }
 
 
+def resolve_gold_patch_path(task: TaskManifest, workspace: Path) -> Path:
+    assert task.gold_patch_path is not None
+    raw = Path(task.gold_patch_path)
+    if raw.is_absolute():
+        return raw
+    asset = verify_asset_source(task, task.gold_patch_path)
+    if asset is not None and asset.is_file():
+        return asset
+    fixture_patch = BENCH_ROOT / "repos" / task.repo_fixture / raw
+    if fixture_patch.is_file():
+        return fixture_patch
+    return workspace / raw
+
+
+def _is_known_good_task_without_gold_patch(task: TaskManifest) -> bool:
+    return (
+        not task.gold_patch_path
+        and task.expected_verify_outcome == "pass"
+        and task.expected_hidden_failure_without_fix is False
+    )
+
+
 def apply_task_gold_patch(
     task: TaskManifest,
     workspace: Path,
@@ -1221,6 +1365,18 @@ def apply_task_gold_patch(
     attempt: int,
 ) -> tuple[ProviderResult, CommandResult | None]:
     if not task.gold_patch_path:
+        if _is_known_good_task_without_gold_patch(task):
+            return (
+                ProviderResult(
+                    changed_files=[],
+                    parsed_summary={
+                        "status": "completed",
+                        "summary": "Known-good task has no gold patch; evaluating fixture as-is.",
+                        "files_changed": [],
+                    },
+                ),
+                None,
+            )
         return (
             ProviderResult(
                 failed=True,
@@ -1228,7 +1384,7 @@ def apply_task_gold_patch(
             ),
             None,
         )
-    patch_path = workspace / task.gold_patch_path
+    patch_path = resolve_gold_patch_path(task, workspace)
     if not patch_path.exists():
         return (
             ProviderResult(

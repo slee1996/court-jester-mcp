@@ -173,6 +173,15 @@ def _observation(row: dict[str, Any]) -> tuple[str, str]:
     if stored is not None:
         return stored
 
+    court_jester = row.get("court_jester")
+    if (
+        status == "completed"
+        and isinstance(court_jester, dict)
+        and court_jester.get("mode") == "none"
+        and not court_jester.get("results")
+    ):
+        return "abstain", "verify_not_run"
+
     report = row.get("verify_report")
     verdict = report_verdict(report)
     cause = report_terminal_cause(report)
@@ -197,10 +206,45 @@ def _expected_label(row: dict[str, Any]) -> str | None:
             return normalized
     return None
 
+def _is_expected_non_verify_row(row: dict[str, Any]) -> bool:
+    """Return True when a completed cell intentionally ran without Court Jester.
+
+    Non-verify control arms (``baseline``, ``public-repair-1``,
+    ``retry-once-no-verify``) run with ``court_jester.mode == "none"`` and
+    record ``verifier_observation = ("abstain", "verify_not_run")``.  When such
+    a cell completes without operational errors, it is eligible for paired
+    outcome statistics and is not a verifier abstention.
+    """
+    if row.get("dry_run") is True:
+        return False
+    status = str(row.get("status") or "")
+    if status != "completed":
+        return False
+    failure_category = row.get("failure_category")
+    if isinstance(failure_category, str) and (
+        failure_category.startswith("provider_")
+        or failure_category in {"setup_error", "gold_patch_apply_error"}
+    ):
+        return False
+    court_jester = row.get("court_jester")
+    if not isinstance(court_jester, dict) or court_jester.get("mode") != "none":
+        return False
+    if court_jester.get("results"):
+        return False
+    outcome, reason = _observation(row)
+    return outcome == "abstain" and reason == "verify_not_run"
+
+
+def _is_verifier_abstention(row: dict[str, Any]) -> bool:
+    return _observation(row)[0] == "abstain" and not _is_expected_non_verify_row(row)
+
+
 def _confusion(rows: list[dict[str, Any]]) -> dict[str, Any]:
     tp = fn = tn = fp = abstentions = labeled = 0
     reasons: defaultdict[str, int] = defaultdict(int)
     for row in rows:
+        if _is_expected_non_verify_row(row):
+            continue
         observed, reason = _observation(row)
         expected = _expected_label(row)
         if expected not in {"pass", "fail"}:
@@ -243,7 +287,7 @@ def _pair_rows(rows: list[dict[str, Any]], baseline_policy: str, candidate_polic
         if not isinstance(left.get("hidden_seed_sha256"), str) or left.get("hidden_seed_sha256") != right.get("hidden_seed_sha256"):
             ineligible += 1
             continue
-        if _observation(left)[0] == "abstain" or _observation(right)[0] == "abstain":
+        if _is_verifier_abstention(left) or _is_verifier_abstention(right):
             ineligible += 1
             continue
         base_success, cand_success = _success_value(left), _success_value(right)
@@ -286,12 +330,16 @@ def _slo(rows: list[dict[str, Any]], expected_total: int) -> dict[str, Any]:
     provider_errors = sum(1 for status, reason in zip(statuses, reasons) if ("provider" in status and ("error" in status or "fail" in status)) or "provider_error" in reason)
     timeouts = sum(1 for status, reason in zip(statuses, reasons) if "timeout" in status or "timeout" in reason)
     setup = sum(1 for status, reason in zip(statuses, reasons) if (any(token in status for token in ("setup", "gold_patch", "workspace")) and "fail" in status) or "setup" in reason or "gold_patch" in reason)
-    abstentions = sum(1 for row in rows if _observation(row)[0] == "abstain")
+    non_verify_completed = sum(1 for row in rows if _is_expected_non_verify_row(row))
+    abstentions = sum(1 for row in rows if _is_verifier_abstention(row))
     schema = sum(1 for row, reason in zip(rows, reasons) if row.get("legacy_artifact") or row.get("verify_schema_mismatch") or "schema" in reason)
     denominator = expected_total if expected_total > 0 else 0
+    verify_evaluated_total = max(0, denominator - non_verify_completed)
+    abstention_denominator = verify_evaluated_total if verify_evaluated_total > 0 else denominator
     end_to_end = _duration_values(rows, ("end_to_end_ms", "duration_ms"))
-    verify = _duration_values(rows, ("verify_duration_ms", "court_jester_total_ms", "verify_ms"))
-    return {"expected_total": expected_total, "present_total": len(rows), "completion_rate": optional_ratio(len(rows), expected_total), "provider_error_rate": optional_ratio(provider_errors, denominator), "timeout_rate": optional_ratio(timeouts, denominator), "setup_gold_patch_rate": optional_ratio(setup, denominator), "abstention_rate": optional_ratio(abstentions, denominator), "schema_mismatch_rate": optional_ratio(schema, denominator), "provider_errors": provider_errors, "timeouts": timeouts, "setup_gold_patch_failures": setup, "abstentions": abstentions, "schema_mismatches": schema, "verify_duration_ms": {"p50": _nearest_rank(verify, .50), "p95": _nearest_rank(verify, .95)}, "end_to_end_duration_ms": {"p50": _nearest_rank(end_to_end, .50), "p95": _nearest_rank(end_to_end, .95)}}
+    verify_rows = [row for row in rows if not _is_expected_non_verify_row(row)]
+    verify = _duration_values(verify_rows, ("verify_duration_ms", "court_jester_total_ms", "verify_ms"))
+    return {"expected_total": expected_total, "present_total": len(rows), "non_verify_completed": non_verify_completed, "verify_evaluated_total": verify_evaluated_total, "completion_rate": optional_ratio(len(rows), expected_total), "provider_error_rate": optional_ratio(provider_errors, denominator), "timeout_rate": optional_ratio(timeouts, denominator), "setup_gold_patch_rate": optional_ratio(setup, denominator), "abstention_rate": optional_ratio(abstentions, abstention_denominator), "schema_mismatch_rate": optional_ratio(schema, denominator), "provider_errors": provider_errors, "timeouts": timeouts, "setup_gold_patch_failures": setup, "abstentions": abstentions, "schema_mismatches": schema, "verify_duration_ms": {"p50": _nearest_rank(verify, .50), "p95": _nearest_rank(verify, .95)}, "end_to_end_duration_ms": {"p50": _nearest_rank(end_to_end, .50), "p95": _nearest_rank(end_to_end, .95)}}
 
 def _read_jsonl(path: str | Path | None) -> list[dict[str, Any]]:
     if not path or not Path(path).exists(): return []

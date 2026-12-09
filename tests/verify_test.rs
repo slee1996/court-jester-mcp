@@ -11456,7 +11456,7 @@ def load_policy(path: str) -> str:
 
 #[tokio::test]
 async fn python_interpreter_shutdown_does_not_invent_a_completed_rejection() {
-    let code = "def stop(value: str) -> str:\n    raise SystemExit('stop')\n";
+    let code = "def stop(value: str) -> str:\n    raise KeyboardInterrupt('stop')\n";
     let report = verify(code, &Language::Python, default_opts(None)).await;
     let execute = report
         .stages
@@ -11584,4 +11584,323 @@ resolveListingFeaturedImage({
     let report = verify(code, &Language::TypeScript, opts).await;
     assert_eq!(report.summary.findings.total, 0, "{report:#?}");
     assert_eq!(report.verdict, VerificationVerdict::Pass, "{report:#?}");
+}
+
+#[tokio::test]
+async fn python_argparse_main_is_skipped_while_pure_buggy_helper_is_fuzzed_and_caught() {
+    let code = r#"
+import argparse
+
+def first_word(text: str) -> str:
+    return text.strip().split()[0]
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--text", required=True)
+    args = parser.parse_args()
+    print(first_word(args.text))
+"#;
+    let report = verify(code, &Language::Python, default_opts(None)).await;
+
+    let coverage = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "coverage")
+        .and_then(|stage| stage.detail.as_ref())
+        .and_then(|detail| detail["functions"].as_array())
+        .expect("coverage functions");
+    let main_entry = coverage
+        .iter()
+        .find(|entry| entry["function"] == "main")
+        .expect("main coverage entry");
+    assert_eq!(
+        main_entry["status"].as_str(),
+        Some("skipped_no_fuzzable_surface"),
+        "{report:#?}"
+    );
+    assert_eq!(
+        main_entry["reason"].as_str(),
+        Some("zero-argument CLI entrypoint depends on argv/exit semantics"),
+        "{report:#?}"
+    );
+
+    let execute = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "execute")
+        .and_then(|stage| stage.detail.as_ref())
+        .expect("execute stage detail");
+    assert_eq!(
+        execute["harness_events"]["harness_completed"].as_bool(),
+        Some(true),
+        "argparse main must not break harness_completed: {report:#?}"
+    );
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .all(|d| d.kind != FailureKind::HarnessProtocol),
+        "expected no harness protocol errors: {report:#?}"
+    );
+    let summary = repair_summary(&report, &Language::Python);
+    assert!(
+        summary.findings.iter().any(|finding| {
+            finding.location.function == "first_word"
+                && finding.error_type.as_deref() == Some("IndexError")
+        }),
+        "expected IndexError finding on first_word helper, got {summary:#?}"
+    );
+}
+
+#[tokio::test]
+async fn python_sys_exit_in_non_argparse_function_preserves_harness_completed() {
+    let code = r#"
+import sys
+
+def require_positive(x: int) -> int:
+    if x <= 0:
+        sys.exit(2)
+    return x * 2
+
+def double(x: int) -> int:
+    return x * 2
+"#;
+    let report = verify(code, &Language::Python, default_opts(None)).await;
+    let execute = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "execute")
+        .and_then(|stage| stage.detail.as_ref())
+        .expect("execute stage detail");
+    assert_eq!(
+        execute["harness_events"]["harness_completed"].as_bool(),
+        Some(true),
+        "sys.exit(2) must not suppress harness_completed: {report:#?}"
+    );
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .all(|d| d.kind != FailureKind::HarnessProtocol),
+        "expected no harness protocol errors: {report:#?}"
+    );
+    assert_eq!(report.summary.findings.total, 0, "{report:#?}");
+    assert_eq!(report.verdict, VerificationVerdict::Pass, "{report:#?}");
+
+    // Even when a function exits on every input, sibling pure functions still run and harness_completed is emitted.
+    let always_exit_code = r#"
+import sys
+
+def always_exit(x: int) -> int:
+    sys.exit(2)
+
+def double(x: int) -> int:
+    return x * 2
+"#;
+    let report2 = verify(always_exit_code, &Language::Python, default_opts(None)).await;
+    let execute2 = report2
+        .stages
+        .iter()
+        .find(|stage| stage.name == "execute")
+        .and_then(|stage| stage.detail.as_ref())
+        .expect("execute stage detail");
+    assert_eq!(
+        execute2["harness_events"]["harness_completed"].as_bool(),
+        Some(true),
+        "always-exiting function must still complete harness protocol: {report2:#?}"
+    );
+    assert_eq!(report2.summary.findings.total, 0, "{report2:#?}");
+    assert_ne!(report2.verdict, VerificationVerdict::Fail, "{report2:#?}");
+    let coverage2 = report2
+        .stages
+        .iter()
+        .find(|stage| stage.name == "coverage")
+        .and_then(|stage| stage.detail.as_ref())
+        .and_then(|detail| detail["functions"].as_array())
+        .expect("coverage functions");
+    let double_entry = coverage2
+        .iter()
+        .find(|entry| entry["function"] == "double")
+        .expect("double coverage entry");
+    assert_eq!(
+        double_entry["status"].as_str(),
+        Some("checked_direct"),
+        "{report2:#?}"
+    );
+}
+
+#[tokio::test]
+async fn python_untyped_fibonacci_infers_int_and_fuzzes_cleanly() {
+    let code = r#"
+def fibonacci(n):
+    if n < 0:
+        raise ValueError("n must be non-negative")
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a
+"#;
+    let report = verify(code, &Language::Python, default_opts(None)).await;
+    let execute = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "execute")
+        .and_then(|stage| stage.detail.as_ref())
+        .expect("execute stage detail");
+    assert_eq!(
+        execute["harness_events"]["harness_completed"].as_bool(),
+        Some(true),
+        "untyped fibonacci should complete harness without timeout: {report:#?}"
+    );
+    assert!(
+        execute["valid_invocations"].as_u64().unwrap_or(0) > 0,
+        "fibonacci should reach valid invocations: {report:#?}"
+    );
+    let coverage = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "coverage")
+        .and_then(|stage| stage.detail.as_ref())
+        .and_then(|detail| detail["functions"].as_array())
+        .expect("coverage functions");
+    let fib_entry = coverage
+        .iter()
+        .find(|entry| entry["function"] == "fibonacci")
+        .expect("fibonacci coverage entry");
+    assert_eq!(
+        fib_entry["status"].as_str(),
+        Some("checked_direct"),
+        "untyped fibonacci should be checked_direct, not skipped_unsupported_type: {report:#?}"
+    );
+    assert_eq!(report.summary.findings.gating, 0, "{report:#?}");
+    assert_ne!(report.verdict, VerificationVerdict::Fail, "{report:#?}");
+}
+
+#[tokio::test]
+async fn python_untyped_normalize_url_infers_str_and_catches_edge_case_crash() {
+    let code = r#"
+def normalize_url(url, scheme):
+    cleaned = url.strip()
+    if cleaned.startswith("http"):
+        return cleaned
+    host = cleaned.split("://")[1]
+    return f"{scheme.lower()}://{host}"
+"#;
+    let report = verify(code, &Language::Python, default_opts(None)).await;
+    let execute = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "execute")
+        .and_then(|stage| stage.detail.as_ref())
+        .expect("execute stage detail");
+    assert_eq!(
+        execute["harness_events"]["harness_completed"].as_bool(),
+        Some(true),
+        "untyped normalize_url should emit harness_completed: {report:#?}"
+    );
+    let summary = repair_summary(&report, &Language::Python);
+    assert!(
+        summary.findings.iter().any(|finding| {
+            finding.location.function == "normalize_url"
+                && finding.error_type.as_deref() == Some("IndexError")
+        }),
+        "expected IndexError crash finding on untyped normalize_url, got {summary:#?}"
+    );
+}
+
+#[tokio::test]
+async fn python_untyped_object_conflicting_and_mystery_params_fail_closed_with_zero_false_positives(
+) {
+    let code = r#"
+def handle(obj):
+    return obj.shape
+
+def bad(x):
+    return x.strip() + (x - 1)
+
+def mystery(x):
+    return x
+
+def solve(grid):
+    return grid[0][0]
+"#;
+    let report = verify(code, &Language::Python, default_opts(None)).await;
+    assert_eq!(report.summary.findings.total, 0, "{report:#?}");
+    assert_ne!(report.verdict, VerificationVerdict::Fail, "{report:#?}");
+    let coverage = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "coverage")
+        .and_then(|stage| stage.detail.as_ref())
+        .and_then(|detail| detail["functions"].as_array())
+        .expect("coverage functions");
+    for name in ["handle", "bad", "mystery", "solve"] {
+        let entry = coverage
+            .iter()
+            .find(|item| item["function"] == name)
+            .unwrap_or_else(|| panic!("missing coverage entry for {name}"));
+        assert_eq!(
+            entry["status"].as_str(),
+            Some("skipped_unsupported_type"),
+            "{name} should fail closed to skipped_unsupported_type: {report:#?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn python_diff_editing_module_regex_binding_verifies_referencing_function() {
+    let code = "import re\n\ndocinfo_re = re.compile(r'^:\\w+:.*?$')\n\ndef prepend_prolog(content: list[str], prolog: str) -> list[str]:\n    if content and docinfo_re.match(content[0]):\n        return [content[0], prolog, *content[1:]]\n    return [prolog, *content]\n\ndef unrelated(x: int) -> int:\n    return x + 1\n";
+    let diff = "--- a/rst.py\n+++ b/rst.py\n@@ -1,4 +1,4 @@\n import re\n \n-docinfo_re = re.compile(r'^:\\w+:')\n+docinfo_re = re.compile(r'^:\\w+:.*?$')\n";
+    let mut opts = default_opts(None);
+    opts.diff = Some(diff);
+    let report = verify(code, &Language::Python, opts).await;
+    let coverage = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "coverage")
+        .and_then(|stage| stage.detail.as_ref())
+        .and_then(|detail| detail["functions"].as_array())
+        .expect("coverage functions");
+    let prepend = coverage
+        .iter()
+        .find(|entry| entry["function"] == "prepend_prolog")
+        .expect("prepend_prolog coverage entry");
+    assert_eq!(
+        prepend["status"].as_str(),
+        Some("checked_direct"),
+        "editing docinfo_re must select and verify prepend_prolog: {report:#?}"
+    );
+    let unrelated = coverage
+        .iter()
+        .find(|entry| entry["function"] == "unrelated")
+        .expect("unrelated coverage entry");
+    assert_eq!(
+        unrelated["status"].as_str(),
+        Some("skipped_diff_filtered"),
+        "unrelated function must remain skipped_diff_filtered: {report:#?}"
+    );
+    let execute = report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "execute")
+        .expect("execute stage");
+    assert_eq!(execute.status, StageStatus::Passed, "{report:#?}");
+    let surfaces = execute
+        .detail
+        .as_ref()
+        .and_then(|detail| detail["harness_events"]["surfaces"].as_object())
+        .expect("execute harness_events surfaces");
+    assert!(
+        surfaces
+            .get("prepend_prolog:5")
+            .and_then(|s| s["valid_completed"].as_u64())
+            .unwrap_or(0)
+            > 0,
+        "prepend_prolog must actually execute and pass: {surfaces:?}"
+    );
+    assert!(
+        !surfaces.contains_key("unrelated:10"),
+        "unrelated function must not execute in diff mode: {surfaces:?}"
+    );
+    assert_eq!(report.summary.findings.total, 0, "{report:#?}");
 }

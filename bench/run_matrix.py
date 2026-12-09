@@ -105,6 +105,12 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("--dry-run", action="store_true", help="Expand the matrix without executing it.")
+    parser.add_argument(
+        "--binary",
+        type=Path,
+        default=None,
+        help="Path to the court-jester binary (overrides CJ_BINARY).",
+    )
     parser.add_argument("--verify-runtime-profile", choices=["local-trusted", "isolated"], default="local-trusted")
     parser.add_argument("--doctor-report", type=Path)
     parser.add_argument("--python-docker-image", default="python:3.12-slim")
@@ -307,6 +313,7 @@ def execute_cell(
     verify_network: str = "deny",
     doctor_report: dict[str, Any] | None = None,
     shadow_records: Path | None = None,
+    binary_path: Path | None = None,
 ) -> tuple[bool, str]:
     task = cell["task"]
     model = cell["model"]
@@ -329,6 +336,7 @@ def execute_cell(
         verify_network=verify_network,
         doctor_report=doctor_report,
         shadow_records=shadow_records,
+        binary_path=binary_path,
     )
     status = result["status"]
     success = result.get("success", False)
@@ -351,6 +359,7 @@ def run_serial_plan(
     verify_network: str = "deny",
     doctor_report: dict[str, Any] | None = None,
     shadow_records: Path | None = None,
+    binary_path: Path | None = None,
 ) -> tuple[int, int]:
     total = 0
     successes = 0
@@ -369,6 +378,7 @@ def run_serial_plan(
             verify_network=verify_network,
             doctor_report=doctor_report,
             shadow_records=shadow_records,
+            binary_path=binary_path,
         )
         if success:
             successes += 1
@@ -388,6 +398,7 @@ def run_parallel_provider_plan(
     verify_network: str = "deny",
     doctor_report: dict[str, Any] | None = None,
     shadow_records: Path | None = None,
+    binary_path: Path | None = None,
 ) -> tuple[int, int]:
     provider_queues = partition_plan_by_provider(plan)
     if len(provider_queues) <= 1:
@@ -404,6 +415,7 @@ def run_parallel_provider_plan(
             verify_network=verify_network,
             doctor_report=doctor_report,
             shadow_records=shadow_records,
+            binary_path=binary_path,
         )
 
     print_lock = Lock()
@@ -424,6 +436,7 @@ def run_parallel_provider_plan(
                 verify_network=verify_network,
                 doctor_report=doctor_report,
                 shadow_records=shadow_records,
+                binary_path=binary_path,
             )
             if success:
                 local_successes += 1
@@ -450,6 +463,11 @@ def main() -> int:
         raise SystemExit("--verify-memory-mb must be greater than zero")
     if args.verify_runtime_profile == "isolated" and args.verify_network == "allow":
         raise SystemExit("--verify-network allow is incompatible with isolated verification")
+    binary_path: Path | None = None
+    if args.binary is not None:
+        binary_path = args.binary.expanduser().resolve()
+        if not args.dry_run and not binary_path.is_file():
+            raise SystemExit(f"court-jester binary not found: {binary_path}")
     tasks = load_manifest_dir(BENCH_ROOT / "tasks", load_task)
     models = load_manifest_dir(BENCH_ROOT / "models", load_model)
     policies = load_manifest_dir(BENCH_ROOT / "policies", load_policy)
@@ -578,6 +596,7 @@ def main() -> int:
         "schedule": args.schedule,
         "shuffle_seed": args.shuffle_seed,
         "dry_run": args.dry_run,
+        "binary_path": str(binary_path) if binary_path is not None else None,
         "use_task_gold_patches": args.use_task_gold_patches,
         "parallel_by_provider": args.parallel_by_provider,
         "provider_ids": list(partition_plan_by_provider(plan).keys()),
@@ -596,6 +615,7 @@ def main() -> int:
             "verify_network": args.verify_network,
             "doctor_report": doctor_payload,
             "shadow_records": args.shadow_records,
+            "binary_path": binary_path,
         }
         if args.parallel_by_provider:
             total, successes = run_parallel_provider_plan(plan, output_dir=output_dir, dry_run=args.dry_run, repeats=repeats, use_task_gold_patches=args.use_task_gold_patches, **common_kwargs)

@@ -9,6 +9,7 @@
     "quota.ts"
   ],
   "verify_test_path": "tests/quota.test.ts",
+  "verify_test_quality": 8,
   "public_check_commands": [
     [
       "node",

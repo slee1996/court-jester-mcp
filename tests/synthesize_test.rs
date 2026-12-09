@@ -13,6 +13,7 @@ fn make_analysis(functions: Vec<FunctionInfo>, classes: Vec<ClassInfo>) -> Analy
         classes,
         aliases: vec![],
         imports: vec![],
+        module_bindings: vec![],
         complexity: 1,
         cognitive_complexity: 0,
         max_nesting_depth: 0,
@@ -31,6 +32,7 @@ fn func(name: &str, params: Vec<(&str, Option<&str>)>, ret: Option<&str>) -> Fun
             .map(|(n, t)| ParamInfo {
                 name: n.to_string(),
                 type_annotation: t.map(|s| s.to_string()),
+                inferred_type: None,
                 default_value: None,
                 keyword_only: false,
                 optional: false,
@@ -54,6 +56,7 @@ fn func(name: &str, params: Vec<(&str, Option<&str>)>, ret: Option<&str>) -> Fun
         effects: vec![],
         invocation_target: None,
         returned_callables: vec![],
+        referenced_module_bindings: vec![],
     }
 }
 
@@ -68,6 +71,7 @@ fn kwonly_func(
         .map(|(n, t)| ParamInfo {
             name: n.to_string(),
             type_annotation: t.map(|s| s.to_string()),
+            inferred_type: None,
             default_value: None,
             keyword_only: false,
             optional: false,
@@ -77,6 +81,7 @@ fn kwonly_func(
     params.extend(keyword.into_iter().map(|(n, t)| ParamInfo {
         name: n.to_string(),
         type_annotation: t.map(|s| s.to_string()),
+        inferred_type: None,
         default_value: None,
         keyword_only: true,
         optional: false,
@@ -102,6 +107,7 @@ fn kwonly_func(
         effects: vec![],
         invocation_target: None,
         returned_callables: vec![],
+        referenced_module_bindings: vec![],
     }
 }
 
@@ -1900,6 +1906,7 @@ fn typescript_fuzzes_resolved_alias_params() {
             line: 1,
         }],
         imports: vec![],
+        module_bindings: vec![],
         complexity: 1,
         cognitive_complexity: 0,
         max_nesting_depth: 0,
@@ -2031,6 +2038,7 @@ fn typescript_skips_recursive_alias_params_without_a_terminating_value() {
             },
         ],
         imports: vec![],
+        module_bindings: vec![],
         complexity: 1,
         cognitive_complexity: 0,
         max_nesting_depth: 0,
@@ -2715,6 +2723,7 @@ fn python_skips_methods_in_fuzz() {
                 params: vec![ParamInfo {
                     name: "x".to_string(),
                     type_annotation: Some("int".to_string()),
+                    inferred_type: None,
                     default_value: None,
                     keyword_only: false,
                     optional: false,
@@ -2737,6 +2746,7 @@ fn python_skips_methods_in_fuzz() {
                 effects: vec![],
                 invocation_target: None,
                 returned_callables: vec![],
+                referenced_module_bindings: vec![],
             },
             func("standalone", vec![("x", Some("int"))], Some("int")),
         ],
@@ -2934,6 +2944,7 @@ fn safe_dependency_substitution_preserves_return_shape_and_provenance() {
     let typescript = ParamInfo {
         name: "geocoder".into(),
         type_annotation: Some("(city: string) => Promise<string>".into()),
+        inferred_type: None,
         default_value: Some("EXTERNAL_DEFAULT_CALLED".into()),
         keyword_only: false,
         optional: true,
@@ -2947,6 +2958,7 @@ fn safe_dependency_substitution_preserves_return_shape_and_provenance() {
     let python = ParamInfo {
         name: "callback".into(),
         type_annotation: Some("Callable[[str], str]".into()),
+        inferred_type: None,
         default_value: Some("external_callback".into()),
         keyword_only: false,
         optional: true,
@@ -2974,6 +2986,7 @@ fn safe_service_object_substitution_replaces_callable_members() {
     let parameter = ParamInfo {
         name: "service".into(),
         type_annotation: Some("GeoService".into()),
+        inferred_type: None,
         default_value: Some("EXTERNAL_DEFAULT_CALLED".into()),
         keyword_only: false,
         optional: true,
@@ -3415,5 +3428,298 @@ fn verification_plan_renders_coverage_corpus_seed() {
     assert!(
         code.contains("\"llm-secret\""),
         "coverage corpus seed must be rendered: {code}"
+    );
+}
+
+#[test]
+fn python_zero_arg_cli_entrypoints_are_skipped_while_pure_helpers_remain_fuzzed() {
+    let code = r#"
+import argparse
+import sys
+from sys import argv
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", required=True)
+    args = parser.parse_args()
+    return normalize(args.input)
+
+def main_known():
+    parser = argparse.ArgumentParser()
+    args, _ = parser.parse_known_args()
+    return args
+
+def main_sys_argv():
+    return sys.argv[1]
+
+def main_imported_argv():
+    return argv[1]
+
+def normalize(text: str) -> str:
+    return text.strip().lower()
+"#;
+    let analysis = analyze(code, &Language::Python);
+    for cli_name in ["main", "main_known", "main_sys_argv", "main_imported_argv"] {
+        let func = analysis
+            .functions
+            .iter()
+            .find(|f| f.name == cli_name)
+            .unwrap_or_else(|| panic!("missing function {cli_name}"));
+        assert!(
+            func.effects.contains(&FunctionEffect::CliArgs),
+            "{cli_name} should record FunctionEffect::CliArgs, got {:?}",
+            func.effects
+        );
+    }
+
+    let plan = synthesize_plan(&analysis, &Language::Python);
+    for cli_name in ["main", "main_known", "main_sys_argv", "main_imported_argv"] {
+        let cov = plan
+            .coverage
+            .iter()
+            .find(|entry| entry.function == cli_name)
+            .unwrap_or_else(|| panic!("missing coverage entry for {cli_name}"));
+        assert_eq!(
+            cov.status,
+            FuzzFunctionStatus::SkippedNoFuzzableSurface,
+            "{cli_name} should be skipped as SkippedNoFuzzableSurface"
+        );
+        assert_eq!(
+            cov.reason.as_deref(),
+            Some("zero-argument CLI entrypoint depends on argv/exit semantics")
+        );
+    }
+    let helper_cov = plan
+        .coverage
+        .iter()
+        .find(|entry| entry.function == "normalize")
+        .expect("normalize coverage entry");
+    assert_eq!(helper_cov.status, FuzzFunctionStatus::CheckedDirect);
+    assert!(
+        plan.code.contains("FUZZ normalize:"),
+        "pure helper should still be synthesized: {}",
+        plan.code
+    );
+    assert!(
+        plan.code.contains("except SystemExit as _sys_exit:"),
+        "generated Python fuzz loop must catch SystemExit explicitly: {}",
+        plan.code
+    );
+    assert!(
+        plan.code
+            .contains("except SystemExit:\n    _check_passed = False")
+            || plan
+                .code
+                .contains("except SystemExit:\\n    _check_passed = False"),
+        "Python replay harness must catch SystemExit cleanly: {}",
+        plan.code
+    );
+}
+
+#[test]
+fn python_ast_usage_inference_infers_unambiguous_primitives_without_touching_annotations() {
+    let code = r#"
+import math
+import re
+from urllib.parse import urlparse
+
+def fibonacci(n):
+    if n < 0:
+        raise ValueError("n must be non-negative")
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a
+
+def normalize_url(url, scheme):
+    cleaned = url.strip()
+    if not cleaned.startswith("http"):
+        return f"{scheme.lower()}://{cleaned}"
+    return cleaned
+
+def parse_url_and_regex(raw, text):
+    parsed = urlparse(raw)
+    match = re.search(r"\w+", text)
+    return parsed.scheme, bool(match)
+
+def bit_and_div(flags, count):
+    masked = (flags & 0xFF) << 1
+    half = count // 2
+    rem = count % 2
+    return masked + half + rem
+
+def scale_float(val):
+    if val < 0.0:
+        return 0.0
+    return math.sqrt(val) * 1.5
+
+def defaults_only(count=0, label="", enabled=False, rate=1.5):
+    return (count, label, enabled, rate)
+"#;
+    let analysis = analyze(code, &Language::Python);
+    let inferred_for = |fn_name: &str| -> Vec<(String, Option<String>, Option<String>)> {
+        analysis
+            .functions
+            .iter()
+            .find(|f| f.name == fn_name)
+            .unwrap_or_else(|| panic!("missing function {fn_name}"))
+            .params
+            .iter()
+            .map(|p| {
+                (
+                    p.name.clone(),
+                    p.type_annotation.clone(),
+                    p.inferred_type.clone(),
+                )
+            })
+            .collect()
+    };
+
+    assert_eq!(
+        inferred_for("fibonacci"),
+        vec![("n".into(), None, Some("int".into()))]
+    );
+    assert_eq!(
+        inferred_for("normalize_url"),
+        vec![
+            ("url".into(), None, Some("str".into())),
+            ("scheme".into(), None, Some("str".into())),
+        ]
+    );
+    assert_eq!(
+        inferred_for("parse_url_and_regex"),
+        vec![
+            ("raw".into(), None, Some("str".into())),
+            ("text".into(), None, Some("str".into())),
+        ]
+    );
+    assert_eq!(
+        inferred_for("bit_and_div"),
+        vec![
+            ("flags".into(), None, Some("int".into())),
+            ("count".into(), None, Some("int".into())),
+        ]
+    );
+    assert_eq!(
+        inferred_for("scale_float"),
+        vec![("val".into(), None, Some("float".into()))]
+    );
+    assert_eq!(
+        inferred_for("defaults_only"),
+        vec![
+            ("count".into(), None, Some("int".into())),
+            ("label".into(), None, Some("str".into())),
+            ("enabled".into(), None, Some("bool".into())),
+            ("rate".into(), None, Some("float".into())),
+        ]
+    );
+
+    let plan = synthesize_plan(&analysis, &Language::Python);
+    for name in [
+        "fibonacci",
+        "normalize_url",
+        "parse_url_and_regex",
+        "bit_and_div",
+        "scale_float",
+        "defaults_only",
+    ] {
+        let cov = plan
+            .coverage
+            .iter()
+            .find(|entry| entry.function == name)
+            .unwrap_or_else(|| panic!("missing coverage entry for {name}"));
+        assert_eq!(
+            cov.status,
+            FuzzFunctionStatus::CheckedDirect,
+            "{name} should be CheckedDirect after AST type inference, got {cov:?}"
+        );
+    }
+    assert!(plan.code.contains("_fuzz_int()"));
+    assert!(plan.code.contains("_fuzz_str()"));
+    assert!(plan.code.contains("_fuzz_float()"));
+    assert!(plan.code.contains("_fuzz_bool()"));
+}
+
+#[test]
+fn python_ast_usage_inference_fails_closed_on_ambiguous_conflicting_or_object_params() {
+    let code = r#"
+import math
+
+def no_name_heuristics(n, text, url, flag, rate):
+    return (n, text, url, flag, rate)
+
+def handle_ndarray(obj):
+    return obj.shape
+
+def handle_stream(stream):
+    return stream.read()
+
+def handle_mapping(mapping):
+    return mapping.get("key")
+
+def handle_cursor(conn):
+    return conn.cursor()
+
+def bad_conflict(x):
+    return x.strip() + (x - 1)
+
+def bad_strict_int_and_float(x):
+    total = 0
+    for _ in range(x):
+        total += 1
+    return math.sqrt(x) + total
+
+def solve_matrix(grid):
+    return grid[0][0]
+
+def dict_key_index(data):
+    return data["name"]
+
+def numpy_comparison_method(arr):
+    return (arr > 0).sum()
+
+def format_string_percent(value):
+    return "hello %s" % value
+
+def nested_shadow(x):
+    def inner(x):
+        return x.strip()
+    return inner("ok"), x
+
+def coerced_before_use(x):
+    x = str(x)
+    return x.strip()
+
+def mystery(x):
+    return x
+"#;
+    let analysis = analyze(code, &Language::Python);
+    for func in &analysis.functions {
+        if func.is_nested {
+            continue;
+        }
+        for param in &func.params {
+            assert_eq!(
+                param.inferred_type, None,
+                "parameter '{}' of '{}' must fail closed to inferred_type=None, got {:?}",
+                param.name, func.name, param.inferred_type
+            );
+        }
+    }
+
+    let plan = synthesize_plan(&analysis, &Language::Python);
+    for cov in &plan.coverage {
+        assert_eq!(
+            cov.status,
+            FuzzFunctionStatus::SkippedUnsupportedType,
+            "function '{}' must remain SkippedUnsupportedType, got {:?}",
+            cov.function,
+            cov
+        );
+    }
+    assert!(
+        plan.code.is_empty(),
+        "fail-closed functions must not synthesize fuzz code: {}",
+        plan.code
     );
 }

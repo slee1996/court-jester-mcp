@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -319,6 +320,161 @@ def should_suppress_verify_evidence(
     return stage_name == "test" and snippet.strip().lower() == "process timed out"
 
 
+_MAX_TEST_FAILURE_LINES = 8
+
+
+def _truncate_feedback(text: str, limit: int = 240) -> str:
+    cleaned = text.strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: max(0, limit - 3)].rstrip() + "..."
+
+
+def _format_contract_value(value: Any, limit: int = 240) -> str:
+    if isinstance(value, dict):
+        if "value" in value and len(value) == 1:
+            return _truncate_feedback(json.dumps(value["value"], ensure_ascii=False), limit)
+        err = value.get("error")
+        if isinstance(err, dict):
+            err_type = str(err.get("type") or "Error").strip()
+            err_msg = str(err.get("message") or "").strip()
+            return _truncate_feedback(f"{err_type}: {err_msg}" if err_msg else err_type, limit)
+    return _truncate_feedback(json.dumps(value, ensure_ascii=False, sort_keys=True), limit)
+
+
+def _summarize_contract_failure(detail: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    failure = detail.get("failure")
+    if isinstance(failure, dict):
+        callable_path = str(failure.get("path") or "<unknown>")
+        args_text = _truncate_feedback(json.dumps(failure.get("args", []), ensure_ascii=False), 240)
+        meta_parts: list[str] = []
+        oracle = failure.get("oracle")
+        if isinstance(oracle, str) and oracle.strip():
+            meta_parts.append(f"oracle={oracle.strip()}")
+        admission = failure.get("admission")
+        if isinstance(admission, str) and admission.strip():
+            meta_parts.append(f"admission={admission.strip()}")
+        meta_suffix = f" [{', '.join(meta_parts)}]" if meta_parts else ""
+        lines.append(f"Contract failure: {callable_path} args={args_text}{meta_suffix}")
+        if "expected" in failure or "actual" in failure:
+            expected_text = _format_contract_value(failure.get("expected"))
+            actual_text = _format_contract_value(failure.get("actual"))
+            lines.append(f"Expected: {expected_text} | Actual: {actual_text}")
+        reason = failure.get("reason")
+        if isinstance(reason, str) and reason.strip():
+            lines.append(f"Reason: {_truncate_feedback(reason, 240)}")
+        return lines
+    reason = detail.get("reason")
+    if isinstance(reason, str) and reason.strip():
+        lines.append(f"Contract reason: {_truncate_feedback(reason, 240)}")
+    return lines
+
+
+def _extract_tap_failure_lines(stdout: str, limit: int = _MAX_TEST_FAILURE_LINES) -> list[str]:
+    extracted: list[str] = []
+    in_failure_block = False
+    in_stack = False
+    for raw_line in stdout.splitlines():
+        if _is_internal_protocol_line(raw_line):
+            continue
+        stripped = raw_line.strip()
+        if stripped.startswith("not ok "):
+            extracted.append(_truncate_feedback(stripped, 240))
+            in_failure_block = True
+            in_stack = False
+            if len(extracted) >= limit:
+                break
+            continue
+        if in_failure_block:
+            if stripped == "..." or stripped.startswith("ok ") or stripped.startswith("# Subtest:"):
+                in_failure_block = False
+                in_stack = False
+                continue
+            if stripped.startswith("stack:"):
+                in_stack = True
+                continue
+            if in_stack:
+                if raw_line.startswith("  ") and not raw_line.startswith("    "):
+                    in_stack = False
+                else:
+                    continue
+            if stripped.startswith(("expected:", "actual:", "operator:")):
+                _, _, value_part = stripped.partition(":")
+                if value_part.strip():
+                    extracted.append(_truncate_feedback(stripped, 240))
+                    if len(extracted) >= limit:
+                        break
+    return extracted
+
+
+def _summarize_test_stage_failures(
+    message: str,
+    detail: dict[str, Any],
+    *,
+    task: TaskManifest | None,
+) -> list[str]:
+    lines: list[str] = []
+    seen: set[str] = set()
+
+    def add_line(prefix: str, text: str, max_len: int = 360) -> None:
+        cleaned = _truncate_feedback(text, max_len)
+        if not cleaned or _is_internal_protocol_line(cleaned):
+            return
+        if should_suppress_verify_evidence(task=task, stage_name="test", snippet=cleaned):
+            return
+        rendered = f"{prefix}: {cleaned}"
+        if rendered not in seen and len(lines) < _MAX_TEST_FAILURE_LINES:
+            seen.add(rendered)
+            lines.append(rendered)
+
+    diagnostics = detail.get("diagnostics")
+    if isinstance(diagnostics, list):
+        for diagnostic in diagnostics:
+            if not isinstance(diagnostic, dict):
+                continue
+            domain = str(diagnostic.get("domain") or "").lower()
+            impact = str(diagnostic.get("impact") or "").lower()
+            if domain != "target_code" and impact not in {"gating", "blocking"}:
+                continue
+            diag_msg = str(diagnostic.get("message") or "").strip()
+            if not diag_msg:
+                continue
+            # Strip trailing `[cmd: ...]` metadata so the assertion summary stays concise.
+            diag_msg = re.sub(r"\s*\[cmd:[^\]]*\]\s*$", "", diag_msg).strip()
+            diag_lines = [
+                line.strip()
+                for line in diag_msg.splitlines()
+                if not _is_internal_protocol_line(line)
+                and not (set(line.strip()) <= {"^", "~"})
+            ]
+            if diag_lines:
+                add_line("Failure", " | ".join(diag_lines[:4]), max_len=360)
+
+    stdout = str(detail.get("stdout") or "")
+    stderr = str(detail.get("stderr") or "")
+    tap_lines = _extract_tap_failure_lines(stdout, limit=_MAX_TEST_FAILURE_LINES - len(lines))
+    for tap_line in tap_lines:
+        add_line("Evidence", tap_line, max_len=240)
+
+    if not lines:
+        for source in (message, stderr, stdout):
+            meaningful: list[str] = []
+            for raw_line in source.splitlines():
+                if _is_internal_protocol_line(raw_line):
+                    continue
+                stripped = raw_line.strip()
+                if stripped.lower().startswith("tap version "):
+                    continue
+                meaningful.append(stripped)
+            if meaningful:
+                for line in meaningful[: _MAX_TEST_FAILURE_LINES - len(lines)]:
+                    add_line("Evidence", line, max_len=240)
+                if lines:
+                    break
+    return lines
+
+
 def summarize_verify_failures(
     response: dict[str, Any],
     *,
@@ -337,27 +493,39 @@ def summarize_verify_failures(
         if assertion_repro:
             lines.append(f"Counterexample: {assertion_repro}")
 
+        contract_lines: list[str] = []
+        if stage_name == "contract" or isinstance(detail.get("failure"), dict):
+            contract_lines = _summarize_contract_failure(detail)
+            lines.extend(contract_lines)
+
         findings = stage_findings(stage)
         for finding in findings[:3]:
             function = finding_function(finding) or "<unknown>"
             severity = finding.get("severity", "failure")
             input_value = finding_input(finding) or "<unknown>"
+            if input_value.startswith("(") and input_value.endswith(")"):
+                call_text = f"{function}{input_value}"
+            else:
+                call_text = f"{function} args={input_value}"
             finding_text = finding_message(finding).strip()
-            lines.append(f"Repro: {function}{input_value} -> {severity}")
+            lines.append(f"Repro: {call_text} -> {severity}")
             if finding_text:
                 lines.append(f"Message: {finding_text}")
 
-        snippet = first_nonempty_text(
-            message,
-            str(detail.get("stderr") or ""),
-            str(detail.get("stdout") or ""),
-        )
-        if snippet and not should_suppress_verify_evidence(
-            task=task,
-            stage_name=stage_name,
-            snippet=snippet,
-        ):
-            lines.append(f"Evidence: {snippet}")
+        if stage_name == "test":
+            lines.extend(_summarize_test_stage_failures(message, detail, task=task))
+        elif not contract_lines:
+            snippet = first_nonempty_text(
+                message,
+                str(detail.get("stderr") or ""),
+                str(detail.get("stdout") or ""),
+            )
+            if snippet and not should_suppress_verify_evidence(
+                task=task,
+                stage_name=stage_name,
+                snippet=snippet,
+            ):
+                lines.append(f"Evidence: {snippet}")
     if not lines:
         lines.append("No structured verify failure details were available.")
     return lines
@@ -388,14 +556,28 @@ def first_nonempty_text(*values: str) -> str | None:
     return None
 
 
+def _is_internal_protocol_line(raw_line: str) -> bool:
+    line = raw_line.strip()
+    if not line:
+        return True
+    if line.startswith("__COURT_JESTER_") or line.startswith("CJ_CONTRACT_RESULT "):
+        return True
+    if line.startswith("[") and line.endswith("]"):
+        return True
+    candidate = line[1:].strip() if line.startswith("#") else line
+    if candidate.startswith("{") and candidate.endswith("}"):
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            return False
+        if isinstance(parsed, dict) and "event" in parsed:
+            return True
+    return False
+
+
 def first_meaningful_line(value: str) -> str | None:
     for raw_line in value.splitlines():
-        line = raw_line.strip()
-        if not line:
+        if _is_internal_protocol_line(raw_line):
             continue
-        if line.startswith("__COURT_JESTER_FUZZ_JSON__"):
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            continue
-        return line[:240]
+        return raw_line.strip()[:240]
     return None

@@ -349,10 +349,49 @@ pub async fn execute_typescript_repo_native_test(
     )
 }
 
+const PYTHON_THREAD_ENV_DEFAULTS: &[(&str, &str)] = &[
+    ("OPENBLAS_NUM_THREADS", "1"),
+    ("OMP_NUM_THREADS", "1"),
+    ("MKL_NUM_THREADS", "1"),
+    ("NUMEXPR_NUM_THREADS", "1"),
+    ("VECLIB_MAXIMUM_THREADS", "1"),
+];
+
 fn virtual_env_bin(virtual_env: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> {
-    virtual_env.map(|root| {
+    virtual_env.filter(|root| !root.is_empty()).map(|root| {
         std::path::PathBuf::from(root).join(if cfg!(windows) { "Scripts" } else { "bin" })
     })
+}
+
+fn active_python_env_bins(
+    virtual_env: Option<&std::ffi::OsStr>,
+    conda_prefix: Option<&std::ffi::OsStr>,
+) -> Vec<std::path::PathBuf> {
+    let mut bins = Vec::new();
+    if let Some(bin) = virtual_env_bin(virtual_env) {
+        bins.push(bin);
+    }
+    if let Some(bin) = virtual_env_bin(conda_prefix) {
+        if !bins.contains(&bin) {
+            bins.push(bin);
+        }
+    }
+    bins
+}
+
+fn python_thread_env_vars<F>(mut host_lookup: F) -> Vec<(String, String)>
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    PYTHON_THREAD_ENV_DEFAULTS
+        .iter()
+        .map(|&(name, default)| {
+            let value = host_lookup(name)
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| default.to_string());
+            (name.to_string(), value)
+        })
+        .collect()
 }
 
 fn project_python_available(context: &ExecutionContext) -> bool {
@@ -765,12 +804,18 @@ async fn execute_owned_harness(
         }
     };
 
+    let active_python_bins = active_python_env_bins(
+        std::env::var_os("VIRTUAL_ENV").as_deref(),
+        std::env::var_os("CONDA_PREFIX").as_deref(),
+    );
     let path_env = {
         let base = std::env::var("PATH").unwrap_or_default();
         let mut prefixes = Vec::new();
-        if let Some(bin) = virtual_env_bin(std::env::var_os("VIRTUAL_ENV").as_deref()) {
-            prefixes.push(bin.to_string_lossy().into_owned());
-        }
+        prefixes.extend(
+            active_python_bins
+                .iter()
+                .map(|bin| bin.to_string_lossy().into_owned()),
+        );
         prefixes.extend(
             python_bins
                 .iter()
@@ -831,7 +876,7 @@ async fn execute_owned_harness(
         if let Some((uv, prefix_args)) = uv_python_runtime(
             &path_env,
             context,
-            std::env::var_os("VIRTUAL_ENV").is_some() || !python_bins.is_empty(),
+            !active_python_bins.is_empty() || !python_bins.is_empty(),
         ) {
             executable = uv;
             runtime_prefix_args = prefix_args;
@@ -926,6 +971,10 @@ async fn execute_owned_harness(
         // Project interpreters may read installed packages outside the source
         // snapshot; importing them must not generate bytecode in that owner.
         env.push(("PYTHONDONTWRITEBYTECODE".into(), "1".into()));
+        // Keep BLAS/OpenMP thread pools bounded to a single thread by default
+        // unless the host explicitly configured them so scientific Python
+        // imports (OpenBLAS/NumPy/Pandas/SciPy) stay predictable in sandboxes.
+        env.extend(python_thread_env_vars(|name| std::env::var(name).ok()));
     }
     let dependency_roots = context
         .dependency_roots

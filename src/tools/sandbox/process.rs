@@ -174,6 +174,25 @@ async fn completed_execution_does_not_detach_background_children() {
 }
 
 #[cfg(test)]
+#[test]
+fn linux_proc_parsers_handle_rss_and_parenthesized_comm_names() {
+    assert_eq!(
+        parse_linux_proc_status_rss_bytes("Name:\tpython3\nVmSize:\t524288 kB\nVmRSS:\t28672 kB\n"),
+        28672 * 1024
+    );
+    assert_eq!(parse_linux_proc_status_rss_bytes("Name:\tpython3\n"), 0);
+    assert_eq!(
+        parse_linux_proc_stat_pgid("1234 (python3) S 100 1234 1234 0 -1"),
+        Some(1234)
+    );
+    assert_eq!(
+        parse_linux_proc_stat_pgid("1235 (worker) helper) R 1234 1234 1234 0 -1"),
+        Some(1234)
+    );
+    assert_eq!(parse_linux_proc_stat_pgid("malformed"), None);
+}
+
+#[cfg(test)]
 #[tokio::test]
 async fn process_owner_aborts_only_its_registered_tasks() {
     let owned = tokio::spawn(async {
@@ -264,13 +283,40 @@ fn get_process_group_rss_bytes(pgid: u32) -> u64 {
             return 0;
         }
 
+        // `proc_listpgrppids` returns the number of PIDs (not bytes), unlike `proc_listpids`.
         let pid_count = (filled as usize).min(pids.len());
         pids[..pid_count]
             .iter()
             .filter_map(|pid| (*pid > 0).then_some(*pid as u32))
             .map(get_rss_bytes)
-            .sum()
+            .fold(0u64, u64::saturating_add)
     }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_proc_status_rss_bytes(status: &str) -> u64 {
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            let kb = rest
+                .split_whitespace()
+                .next()
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            return kb.saturating_mul(1024);
+        }
+    }
+    0
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_proc_stat_pgid(stat: &str) -> Option<u32> {
+    // Use `rsplit_once` because the comm field in `/proc/<pid>/stat` can
+    // itself contain spaces and closing parentheses.
+    let (_, rest) = stat.rsplit_once(") ")?;
+    let mut fields = rest.split_whitespace();
+    let _state = fields.next()?;
+    let _ppid = fields.next()?;
+    fields.next()?.parse::<u32>().ok()
 }
 
 #[cfg(target_os = "linux")]
@@ -279,22 +325,12 @@ fn get_rss_bytes(pid: u32) -> u64 {
         Ok(s) => s,
         Err(_) => return 0,
     };
-    for line in status.lines() {
-        if let Some(rest) = line.strip_prefix("VmRSS:") {
-            let kb = rest
-                .split_whitespace()
-                .next()
-                .and_then(|value| value.parse::<u64>().ok())
-                .unwrap_or(0);
-            return kb * 1024;
-        }
-    }
-    0
+    parse_linux_proc_status_rss_bytes(&status)
 }
 
 #[cfg(target_os = "linux")]
 fn get_process_group_rss_bytes(pgid: u32) -> u64 {
-    let mut total = 0;
+    let mut total = 0u64;
     let entries = match std::fs::read_dir("/proc") {
         Ok(entries) => entries,
         Err(_) => return 0,
@@ -309,19 +345,8 @@ fn get_process_group_rss_bytes(pgid: u32) -> u64 {
             Ok(stat) => stat,
             Err(_) => continue,
         };
-        let (_, rest) = match stat.split_once(") ") {
-            Some(parts) => parts,
-            None => continue,
-        };
-        let mut fields = rest.split_whitespace();
-        let _state = fields.next();
-        let _ppid = fields.next();
-        let row_pgid = match fields.next().and_then(|value| value.parse::<u32>().ok()) {
-            Some(row_pgid) => row_pgid,
-            None => continue,
-        };
-        if row_pgid == pgid {
-            total += get_rss_bytes(pid);
+        if parse_linux_proc_stat_pgid(&stat) == Some(pgid) {
+            total = total.saturating_add(get_rss_bytes(pid));
         }
     }
 
@@ -362,7 +387,7 @@ pub(crate) async fn run_command_with_limits(
     memory_mb: u64,
     runtime_profile: RuntimeProfile,
     network_policy: NetworkPolicy,
-    is_typescript: bool,
+    _is_typescript: bool,
     launch_error_prefix: &str,
 ) -> ExecutionResult {
     if !timeout_seconds.is_finite() || timeout_seconds <= 0.0 {
@@ -381,10 +406,10 @@ pub(crate) async fn run_command_with_limits(
             if libc::setsid() < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            if !is_typescript {
-                let _ = setrlimit(Resource::RLIMIT_AS, memory_bytes, memory_bytes);
-                let _ = setrlimit(Resource::RLIMIT_DATA, memory_bytes, memory_bytes);
-            }
+            // Enforce memory limits uniformly via the process-group RSS watchdog
+            // rather than RLIMIT_AS / RLIMIT_DATA. On Linux both rlimits cap
+            // virtual address-space reservations (mmap arenas in V8, OpenBLAS,
+            // NumPy, and Pandas) even when physical RSS is well below the limit.
             let ten_mb = 10 * 1024 * 1024;
             let _ = setrlimit(Resource::RLIMIT_FSIZE, ten_mb, ten_mb);
             Ok(())

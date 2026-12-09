@@ -59,6 +59,7 @@ pub fn analyze_with_context(code: &str, context: &SourceContext) -> AnalysisResu
                 classes: vec![],
                 aliases: vec![],
                 imports: vec![],
+                module_bindings: vec![],
                 complexity: 1,
                 cognitive_complexity: 0,
                 max_nesting_depth: 0,
@@ -94,6 +95,7 @@ pub fn analyze_with_context(code: &str, context: &SourceContext) -> AnalysisResu
             classes: vec![],
             aliases: vec![],
             imports: vec![],
+            module_bindings: vec![],
             complexity: 1,
             cognitive_complexity: 0,
             max_nesting_depth: MAX_ANALYSIS_SYNTAX_DEPTH,
@@ -123,6 +125,8 @@ pub fn analyze_with_context(code: &str, context: &SourceContext) -> AnalysisResu
     let semantic_language = context.language;
     let file_complexity = program_complexity(&root, &semantic_language, bytes);
 
+    let module_bindings_ctx = collect_module_bindings(&root, bytes, &semantic_language);
+
     let mut functions = vec![];
     let mut classes = vec![];
     let mut aliases = vec![];
@@ -130,13 +134,22 @@ pub fn analyze_with_context(code: &str, context: &SourceContext) -> AnalysisResu
 
     match semantic_language {
         Language::Python => {
-            visit_python(&root, bytes, &mut functions, &mut classes, &mut imports, 0);
-            discover_python_instances(&root, bytes, &mut functions);
+            visit_python(
+                &root,
+                bytes,
+                &module_bindings_ctx,
+                &mut functions,
+                &mut classes,
+                &mut imports,
+                0,
+            );
+            discover_python_instances(&root, bytes, &module_bindings_ctx, &mut functions);
         }
         Language::TypeScript => {
             visit_typescript(
                 &root,
                 bytes,
+                &module_bindings_ctx,
                 &mut functions,
                 &mut classes,
                 &mut aliases,
@@ -156,6 +169,7 @@ pub fn analyze_with_context(code: &str, context: &SourceContext) -> AnalysisResu
         classes,
         aliases,
         imports,
+        module_bindings: module_bindings_ctx.bindings,
         complexity: file_complexity.cyclomatic,
         cognitive_complexity: file_complexity.cognitive,
         max_nesting_depth: file_complexity.max_nesting_depth,
@@ -995,13 +1009,86 @@ fn function_effects(
         None
     }
 
+    fn collect_python_sys_imports(
+        root: tree_sitter::Node<'_>,
+        source: &[u8],
+    ) -> (HashSet<String>, HashSet<String>) {
+        let mut sys_aliases = HashSet::from(["sys".to_string()]);
+        let mut argv_aliases = HashSet::new();
+        let mut cursor = root.walk();
+        for child in root.named_children(&mut cursor) {
+            match child.kind() {
+                "import_statement" => {
+                    let mut import_cursor = child.walk();
+                    for item in child.children_by_field_name("name", &mut import_cursor) {
+                        if item.kind() == "aliased_import" {
+                            let orig = item
+                                .child_by_field_name("name")
+                                .map(|n| text(&n, source).trim())
+                                .unwrap_or("");
+                            if orig == "sys" {
+                                if let Some(alias) = item
+                                    .child_by_field_name("alias")
+                                    .map(|n| text(&n, source).trim())
+                                    .filter(|alias| !alias.is_empty())
+                                {
+                                    sys_aliases.insert(alias.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                "import_from_statement" => {
+                    let module = child
+                        .child_by_field_name("module_name")
+                        .map(|n| text(&n, source).trim())
+                        .unwrap_or("");
+                    if module != "sys" {
+                        continue;
+                    }
+                    let mut import_cursor = child.walk();
+                    for item in child.children_by_field_name("name", &mut import_cursor) {
+                        match item.kind() {
+                            "dotted_name" | "identifier" => {
+                                if text(&item, source).trim() == "argv" {
+                                    argv_aliases.insert("argv".to_string());
+                                }
+                            }
+                            "aliased_import" => {
+                                let orig = item
+                                    .child_by_field_name("name")
+                                    .map(|n| text(&n, source).trim())
+                                    .unwrap_or("");
+                                if orig == "argv" {
+                                    let local = item
+                                        .child_by_field_name("alias")
+                                        .map(|n| text(&n, source).trim())
+                                        .filter(|alias| !alias.is_empty())
+                                        .unwrap_or("argv");
+                                    argv_aliases.insert(local.to_string());
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        (sys_aliases, argv_aliases)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn visit_effects(
         node: tree_sitter::Node<'_>,
         root: tree_sitter::Node<'_>,
         source: &[u8],
+        language: &Language,
         module_state: &HashSet<String>,
         parameter_names: &HashSet<String>,
         local_bindings: &HashMap<usize, HashSet<String>>,
+        sys_aliases: &HashSet<String>,
+        argv_aliases: &HashSet<String>,
         effects: &mut Vec<FunctionEffect>,
     ) {
         if node != root && is_callable_node(node.kind()) {
@@ -1013,6 +1100,37 @@ fn function_effects(
             if module_state.contains(name) && !is_locally_bound(node, root, name, local_bindings) {
                 effects.push(FunctionEffect::MutableState);
             }
+            if matches!(language, Language::Python)
+                && argv_aliases.contains(name)
+                && !is_locally_bound(node, root, name, local_bindings)
+                && !node.parent().is_some_and(|parent| {
+                    (parent.kind() == "attribute"
+                        && parent
+                            .child_by_field_name("attribute")
+                            .is_some_and(|attr| attr.id() == node.id()))
+                        || (parent.kind() == "keyword_argument"
+                            && parent
+                                .child_by_field_name("name")
+                                .is_some_and(|kw| kw.id() == node.id()))
+                })
+            {
+                effects.push(FunctionEffect::CliArgs);
+            }
+        }
+
+        if matches!(language, Language::Python) && node.kind() == "attribute" {
+            if let (Some(obj), Some(attr)) = (
+                node.child_by_field_name("object"),
+                node.child_by_field_name("attribute"),
+            ) {
+                if obj.kind() == "identifier"
+                    && text(&attr, source) == "argv"
+                    && sys_aliases.contains(text(&obj, source))
+                    && !is_locally_bound(obj, root, text(&obj, source), local_bindings)
+                {
+                    effects.push(FunctionEffect::CliArgs);
+                }
+            }
         }
 
         if matches!(node.kind(), "call" | "call_expression") {
@@ -1020,6 +1138,22 @@ fn function_effects(
                 .child_by_field_name("function")
                 .or_else(|| node.named_child(0))
             {
+                if matches!(language, Language::Python) {
+                    let is_cli_parse = match callee.kind() {
+                        "identifier" => {
+                            matches!(text(&callee, source), "parse_args" | "parse_known_args")
+                        }
+                        "attribute" => {
+                            callee.child_by_field_name("attribute").is_some_and(|attr| {
+                                matches!(text(&attr, source), "parse_args" | "parse_known_args")
+                            })
+                        }
+                        _ => false,
+                    };
+                    if is_cli_parse {
+                        effects.push(FunctionEffect::CliArgs);
+                    }
+                }
                 if let Some(effect) = classify_call(text(&callee, source)) {
                     effects.push(effect);
                 }
@@ -1058,9 +1192,12 @@ fn function_effects(
                 child,
                 root,
                 source,
+                language,
                 module_state,
                 parameter_names,
                 local_bindings,
+                sys_aliases,
+                argv_aliases,
                 effects,
             );
         }
@@ -1072,6 +1209,11 @@ fn function_effects(
     for child in root.named_children(&mut cursor) {
         collect_module_state(child, source, language, &mut module_state);
     }
+    let (sys_aliases, argv_aliases) = if matches!(language, Language::Python) {
+        collect_python_sys_imports(root, source)
+    } else {
+        (HashSet::new(), HashSet::new())
+    };
 
     let mut parameter_names = HashSet::new();
     if let Some(parameters) = function.child_by_field_name("parameters") {
@@ -1089,7 +1231,10 @@ fn function_effects(
                     "default_parameter" | "typed_default_parameter" => {
                         parameter.child_by_field_name("name")
                     }
-                    "list_splat" | "dictionary_splat" => parameter.named_child(0),
+                    "list_splat"
+                    | "dictionary_splat"
+                    | "list_splat_pattern"
+                    | "dictionary_splat_pattern" => parameter.named_child(0),
                     _ => None,
                 },
             };
@@ -1113,9 +1258,12 @@ fn function_effects(
         *function,
         *function,
         source,
+        language,
         &module_state,
         &parameter_names,
         &local_bindings,
+        &sys_aliases,
+        &argv_aliases,
         &mut effects,
     );
     effects.sort_by_key(|effect| match effect {
@@ -1124,6 +1272,7 @@ fn function_effects(
         FunctionEffect::Timer => 2,
         FunctionEffect::Io => 3,
         FunctionEffect::MutableState => 4,
+        FunctionEffect::CliArgs => 5,
     });
     effects.dedup();
     effects
@@ -1302,7 +1451,9 @@ fn predicate_expression<'tree>(
         "if_statement" | "while_statement" | "conditional_expression" => node
             .child_by_field_name("condition")
             .or_else(|| node.child_by_field_name("condition_clause")),
-        "comparison_operator" => Some(node),
+        "comparison_operator" => py_parent_attribute_on_expr(node, source)
+            .is_none()
+            .then_some(node),
         "binary_expression" => {
             let expression = text(&node, source);
             [
@@ -1498,6 +1649,2333 @@ fn extract_predicate_seeds(
     seeds
 }
 
+// ── Module-level binding taint analysis ────────────────────────────────────
+
+struct ModuleBindingsContext {
+    bindings: Vec<ModuleBindingInfo>,
+    binding_names: HashSet<String>,
+    transitive_deps: HashMap<String, Vec<String>>,
+}
+
+impl ModuleBindingsContext {
+    fn expand(&self, name: &str) -> Vec<String> {
+        self.transitive_deps
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| vec![name.to_string()])
+    }
+}
+
+fn collect_binding_pattern_names(
+    node: tree_sitter::Node<'_>,
+    source: &[u8],
+    names: &mut Vec<String>,
+) {
+    match node.kind() {
+        "identifier" | "shorthand_property_identifier_pattern" => {
+            let name = text(&node, source).trim();
+            if !name.is_empty() && !names.iter().any(|existing| existing == name) {
+                names.push(name.to_string());
+            }
+        }
+        "pair_pattern" => {
+            if let Some(value) = node.child_by_field_name("value") {
+                collect_binding_pattern_names(value, source, names);
+            }
+        }
+        "assignment_pattern" => {
+            if let Some(left) = node.child_by_field_name("left") {
+                collect_binding_pattern_names(left, source, names);
+            }
+        }
+        "typed_parameter" => {
+            if let Some(inner) = node.named_child(0) {
+                collect_binding_pattern_names(inner, source, names);
+            }
+        }
+        "default_parameter" | "typed_default_parameter" => {
+            if let Some(name) = node.child_by_field_name("name") {
+                collect_binding_pattern_names(name, source, names);
+            }
+        }
+        "rest_pattern"
+        | "list_splat_pattern"
+        | "dictionary_splat_pattern"
+        | "list_splat"
+        | "dictionary_splat"
+        | "object_pattern"
+        | "array_pattern"
+        | "tuple_pattern"
+        | "list_pattern"
+        | "pattern_list" => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                collect_binding_pattern_names(child, source, names);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_python_module_bindings<'a>(
+    node: tree_sitter::Node<'a>,
+    source: &[u8],
+    bindings: &mut Vec<ModuleBindingInfo>,
+    rhs_nodes: &mut Vec<(String, tree_sitter::Node<'a>)>,
+) {
+    match node.kind() {
+        "function_definition"
+        | "async_function_definition"
+        | "class_definition"
+        | "decorated_definition"
+        | "lambda" => {}
+        "if_statement" => {
+            if node
+                .child_by_field_name("condition")
+                .is_some_and(|cond| contains_identifier(text(&cond, source), "__name__"))
+            {
+                return;
+            }
+            let cond_id = node.child_by_field_name("condition").map(|n| n.id());
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if Some(child.id()) == cond_id {
+                    continue;
+                }
+                collect_python_module_bindings(child, source, bindings, rhs_nodes);
+            }
+        }
+        "assignment" | "annotated_assignment" | "augmented_assignment" => {
+            let line = node.start_position().row + 1;
+            let end_line = node.end_position().row + 1;
+            let mut current = node;
+            let mut targets = Vec::new();
+            let final_rhs = loop {
+                if let Some(left) = current.child_by_field_name("left") {
+                    collect_binding_pattern_names(left, source, &mut targets);
+                }
+                match current.child_by_field_name("right") {
+                    Some(right) if right.kind() == "assignment" => {
+                        current = right;
+                    }
+                    other => break other,
+                }
+            };
+            for name in targets {
+                bindings.push(ModuleBindingInfo {
+                    name: name.clone(),
+                    line,
+                    end_line,
+                });
+                if let Some(rhs) = final_rhs {
+                    rhs_nodes.push((name, rhs));
+                }
+            }
+        }
+        "module"
+        | "expression_statement"
+        | "elif_clause"
+        | "else_clause"
+        | "try_statement"
+        | "except_clause"
+        | "finally_clause"
+        | "with_statement"
+        | "block" => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                collect_python_module_bindings(child, source, bindings, rhs_nodes);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_ts_module_bindings<'a>(
+    root: tree_sitter::Node<'a>,
+    source: &[u8],
+    bindings: &mut Vec<ModuleBindingInfo>,
+    rhs_nodes: &mut Vec<(String, tree_sitter::Node<'a>)>,
+) {
+    let mut cursor = root.walk();
+    for child in root.named_children(&mut cursor) {
+        let (stmt_node, decl_node) = if child.kind() == "export_statement" {
+            let mut export_cursor = child.walk();
+            let found = child.named_children(&mut export_cursor).find(|inner| {
+                matches!(inner.kind(), "lexical_declaration" | "variable_declaration")
+            });
+            match found {
+                Some(decl) => (child, decl),
+                None => continue,
+            }
+        } else if matches!(child.kind(), "lexical_declaration" | "variable_declaration") {
+            (child, child)
+        } else {
+            continue;
+        };
+
+        let mut decl_cursor = decl_node.walk();
+        let declarators: Vec<tree_sitter::Node<'a>> = decl_node
+            .named_children(&mut decl_cursor)
+            .filter(|node| node.kind() == "variable_declarator")
+            .collect();
+        let single_declarator = declarators.len() == 1;
+        for declarator in declarators {
+            if let Some(value) = declarator.child_by_field_name("value") {
+                if ts_expression_is_function(value)
+                    || matches!(value.kind(), "class" | "class_expression")
+                {
+                    continue;
+                }
+            }
+            let Some(name_node) = declarator.child_by_field_name("name") else {
+                continue;
+            };
+            let range_node = if single_declarator {
+                stmt_node
+            } else {
+                declarator
+            };
+            let line = range_node.start_position().row + 1;
+            let end_line = range_node.end_position().row + 1;
+            let mut names = Vec::new();
+            collect_binding_pattern_names(name_node, source, &mut names);
+            for name in names {
+                bindings.push(ModuleBindingInfo {
+                    name: name.clone(),
+                    line,
+                    end_line,
+                });
+                if let Some(value) = declarator.child_by_field_name("value") {
+                    rhs_nodes.push((name, value));
+                }
+            }
+        }
+    }
+}
+
+fn collect_module_bindings(
+    root: &tree_sitter::Node,
+    source: &[u8],
+    language: &Language,
+) -> ModuleBindingsContext {
+    let mut bindings = Vec::new();
+    let mut rhs_nodes = Vec::new();
+    match language {
+        Language::Python => {
+            collect_python_module_bindings(*root, source, &mut bindings, &mut rhs_nodes);
+        }
+        Language::TypeScript => {
+            collect_ts_module_bindings(*root, source, &mut bindings, &mut rhs_nodes);
+        }
+    }
+
+    let binding_names: HashSet<String> = bindings.iter().map(|b| b.name.clone()).collect();
+    let mut direct_deps: HashMap<String, HashSet<String>> = HashMap::new();
+
+    if !binding_names.is_empty() {
+        for (name, rhs) in rhs_nodes {
+            let mut refs = HashSet::new();
+            match language {
+                Language::Python => {
+                    let mut scopes = Vec::new();
+                    let mut global_scopes = Vec::new();
+                    walk_python_module_refs(
+                        rhs,
+                        source,
+                        &binding_names,
+                        &mut scopes,
+                        &mut global_scopes,
+                        &mut refs,
+                    );
+                }
+                Language::TypeScript => {
+                    let mut local_bindings = HashMap::new();
+                    collect_ts_nested_local_bindings(rhs, rhs, source, &mut local_bindings);
+                    walk_ts_module_refs(
+                        rhs,
+                        rhs,
+                        source,
+                        &binding_names,
+                        &local_bindings,
+                        &mut refs,
+                    );
+                }
+            }
+            refs.remove(&name);
+            if !refs.is_empty() {
+                direct_deps.entry(name).or_default().extend(refs);
+            }
+        }
+    }
+
+    let mut transitive_deps = HashMap::new();
+    for name in &binding_names {
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        visited.insert(name.clone());
+        queue.push_back(name.clone());
+        while let Some(current) = queue.pop_front() {
+            if let Some(deps) = direct_deps.get(&current) {
+                for dep in deps {
+                    if visited.insert(dep.clone()) {
+                        queue.push_back(dep.clone());
+                    }
+                }
+            }
+        }
+        let mut deps_vec: Vec<String> = visited.into_iter().collect();
+        deps_vec.sort();
+        transitive_deps.insert(name.clone(), deps_vec);
+    }
+
+    ModuleBindingsContext {
+        bindings,
+        binding_names,
+        transitive_deps,
+    }
+}
+
+fn python_collect_param_names(func: tree_sitter::Node<'_>, source: &[u8]) -> HashSet<String> {
+    let mut names = Vec::new();
+    if let Some(parameters) = func.child_by_field_name("parameters") {
+        let mut cursor = parameters.walk();
+        for parameter in parameters.named_children(&mut cursor) {
+            match parameter.kind() {
+                "identifier" => collect_binding_pattern_names(parameter, source, &mut names),
+                "typed_parameter" => {
+                    if let Some(inner) = parameter.named_child(0) {
+                        collect_binding_pattern_names(inner, source, &mut names);
+                    }
+                }
+                "default_parameter" | "typed_default_parameter" => {
+                    if let Some(name) = parameter.child_by_field_name("name") {
+                        collect_binding_pattern_names(name, source, &mut names);
+                    }
+                }
+                "list_splat"
+                | "dictionary_splat"
+                | "list_splat_pattern"
+                | "dictionary_splat_pattern" => {
+                    collect_binding_pattern_names(parameter, source, &mut names);
+                }
+                _ => {}
+            }
+        }
+    }
+    names.into_iter().collect()
+}
+
+fn python_collect_global_names(
+    node: tree_sitter::Node<'_>,
+    root_id: usize,
+    source: &[u8],
+    globals: &mut HashSet<String>,
+) {
+    if node.id() != root_id
+        && matches!(
+            node.kind(),
+            "function_definition" | "async_function_definition" | "class_definition" | "lambda"
+        )
+    {
+        return;
+    }
+    if node.kind() == "global_statement" {
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            if child.kind() == "identifier" {
+                globals.insert(text(&child, source).to_string());
+            }
+        }
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        python_collect_global_names(child, root_id, source, globals);
+    }
+}
+
+fn python_collect_imported_local_names(
+    node: tree_sitter::Node<'_>,
+    source: &[u8],
+    locals: &mut HashSet<String>,
+) {
+    let mut cursor = node.walk();
+    match node.kind() {
+        "import_statement" => {
+            for item in node.children_by_field_name("name", &mut cursor) {
+                match item.kind() {
+                    "aliased_import" => {
+                        if let Some(alias) = item.child_by_field_name("alias") {
+                            locals.insert(text(&alias, source).trim().to_string());
+                        }
+                    }
+                    "dotted_name" | "identifier" => {
+                        if let Some(first) = text(&item, source).trim().split('.').next() {
+                            if !first.is_empty() {
+                                locals.insert(first.to_string());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        "import_from_statement" => {
+            for item in node.children_by_field_name("name", &mut cursor) {
+                match item.kind() {
+                    "aliased_import" => {
+                        if let Some(alias) = item.child_by_field_name("alias") {
+                            locals.insert(text(&alias, source).trim().to_string());
+                        }
+                    }
+                    "dotted_name" | "identifier" => {
+                        let name = text(&item, source).trim();
+                        if !name.is_empty() {
+                            locals.insert(name.to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn python_collect_function_local_bindings(
+    node: tree_sitter::Node<'_>,
+    root_id: usize,
+    source: &[u8],
+    globals: &HashSet<String>,
+    locals: &mut HashSet<String>,
+) {
+    if node.id() != root_id
+        && matches!(
+            node.kind(),
+            "function_definition" | "async_function_definition" | "class_definition"
+        )
+    {
+        if let Some(name) = node.child_by_field_name("name") {
+            let name = text(&name, source).trim();
+            if !name.is_empty() && !globals.contains(name) {
+                locals.insert(name.to_string());
+            }
+        }
+        return;
+    }
+    if matches!(
+        node.kind(),
+        "lambda"
+            | "list_comprehension"
+            | "set_comprehension"
+            | "dictionary_comprehension"
+            | "generator_expression"
+    ) {
+        return;
+    }
+
+    match node.kind() {
+        "assignment" | "annotated_assignment" | "augmented_assignment" | "named_expression" => {
+            if let Some(target) = node
+                .child_by_field_name("left")
+                .or_else(|| node.child_by_field_name("name"))
+            {
+                let mut names = Vec::new();
+                collect_binding_pattern_names(target, source, &mut names);
+                for name in names {
+                    if !globals.contains(&name) {
+                        locals.insert(name);
+                    }
+                }
+            }
+        }
+        "for_statement" => {
+            if let Some(target) = node.child_by_field_name("left") {
+                let mut names = Vec::new();
+                collect_binding_pattern_names(target, source, &mut names);
+                for name in names {
+                    if !globals.contains(&name) {
+                        locals.insert(name);
+                    }
+                }
+            }
+        }
+        "as_pattern" => {
+            if let Some(alias) = node.child_by_field_name("alias") {
+                let mut names = Vec::new();
+                collect_binding_pattern_names(alias, source, &mut names);
+                if names.is_empty() && alias.kind() == "as_pattern_target" {
+                    let mut cursor = alias.walk();
+                    for child in alias.named_children(&mut cursor) {
+                        collect_binding_pattern_names(child, source, &mut names);
+                    }
+                }
+                for name in names {
+                    if !globals.contains(&name) {
+                        locals.insert(name);
+                    }
+                }
+            }
+        }
+        "except_clause" => {
+            let mut cursor = node.walk();
+            let named: Vec<_> = node.named_children(&mut cursor).collect();
+            for (idx, child) in named.iter().enumerate() {
+                if child.kind() == "as_pattern_target" {
+                    let mut c = child.walk();
+                    for inner in child.named_children(&mut c) {
+                        let mut names = Vec::new();
+                        collect_binding_pattern_names(inner, source, &mut names);
+                        for name in names {
+                            if !globals.contains(&name) {
+                                locals.insert(name);
+                            }
+                        }
+                    }
+                } else if idx > 0 && child.kind() == "identifier" {
+                    let name = text(child, source).trim();
+                    if !name.is_empty() && !globals.contains(name) {
+                        locals.insert(name.to_string());
+                    }
+                }
+            }
+        }
+        "import_statement" | "import_from_statement" => {
+            let mut imported = HashSet::new();
+            python_collect_imported_local_names(node, source, &mut imported);
+            for name in imported {
+                if !globals.contains(&name) {
+                    locals.insert(name);
+                }
+            }
+            return;
+        }
+        _ => {}
+    }
+
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        python_collect_function_local_bindings(child, root_id, source, globals, locals);
+    }
+}
+
+fn python_function_scope(
+    func: tree_sitter::Node<'_>,
+    source: &[u8],
+) -> (HashSet<String>, HashSet<String>) {
+    let mut globals = HashSet::new();
+    if let Some(body) = func.child_by_field_name("body") {
+        python_collect_global_names(body, func.id(), source, &mut globals);
+    }
+    let mut locals = python_collect_param_names(func, source);
+    if let Some(body) = func.child_by_field_name("body") {
+        python_collect_function_local_bindings(body, func.id(), source, &globals, &mut locals);
+    }
+    (locals, globals)
+}
+
+fn walk_python_param_defaults(
+    func: tree_sitter::Node<'_>,
+    source: &[u8],
+    binding_names: &HashSet<String>,
+    scopes: &mut Vec<HashSet<String>>,
+    global_scopes: &mut Vec<HashSet<String>>,
+    refs: &mut HashSet<String>,
+) {
+    let Some(parameters) = func.child_by_field_name("parameters") else {
+        return;
+    };
+    let mut cursor = parameters.walk();
+    for param in parameters.named_children(&mut cursor) {
+        if matches!(
+            param.kind(),
+            "default_parameter" | "typed_default_parameter"
+        ) {
+            if let Some(value) = param.child_by_field_name("value") {
+                walk_python_module_refs(value, source, binding_names, scopes, global_scopes, refs);
+            }
+        }
+    }
+}
+
+fn walk_python_assignment_lhs_refs(
+    node: tree_sitter::Node<'_>,
+    source: &[u8],
+    binding_names: &HashSet<String>,
+    scopes: &mut Vec<HashSet<String>>,
+    global_scopes: &mut Vec<HashSet<String>>,
+    refs: &mut HashSet<String>,
+) {
+    match node.kind() {
+        "identifier" => {
+            let name = text(&node, source);
+            if binding_names.contains(name)
+                && global_scopes
+                    .last()
+                    .is_some_and(|globals| globals.contains(name))
+            {
+                refs.insert(name.to_string());
+            }
+        }
+        "subscript" => {
+            walk_python_module_refs(node, source, binding_names, scopes, global_scopes, refs);
+        }
+        "attribute" => {
+            if let Some(obj) = node.child_by_field_name("object") {
+                walk_python_module_refs(obj, source, binding_names, scopes, global_scopes, refs);
+            }
+        }
+        "pattern_list" | "tuple_pattern" | "list_pattern" | "list_splat_pattern" => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                walk_python_assignment_lhs_refs(
+                    child,
+                    source,
+                    binding_names,
+                    scopes,
+                    global_scopes,
+                    refs,
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn walk_python_module_refs(
+    node: tree_sitter::Node<'_>,
+    source: &[u8],
+    binding_names: &HashSet<String>,
+    scopes: &mut Vec<HashSet<String>>,
+    global_scopes: &mut Vec<HashSet<String>>,
+    refs: &mut HashSet<String>,
+) {
+    match node.kind() {
+        "identifier" => {
+            let name = text(&node, source);
+            if binding_names.contains(name) && !scopes.iter().any(|scope| scope.contains(name)) {
+                refs.insert(name.to_string());
+            }
+            return;
+        }
+        "attribute" => {
+            if let Some(obj) = node.child_by_field_name("object") {
+                walk_python_module_refs(obj, source, binding_names, scopes, global_scopes, refs);
+            }
+            return;
+        }
+        "keyword_argument" => {
+            if let Some(value) = node.child_by_field_name("value") {
+                walk_python_module_refs(value, source, binding_names, scopes, global_scopes, refs);
+            }
+            return;
+        }
+        "import_statement"
+        | "import_from_statement"
+        | "global_statement"
+        | "nonlocal_statement"
+        | "type" => return,
+        "assignment" | "annotated_assignment" => {
+            if let Some(left) = node.child_by_field_name("left") {
+                walk_python_assignment_lhs_refs(
+                    left,
+                    source,
+                    binding_names,
+                    scopes,
+                    global_scopes,
+                    refs,
+                );
+            }
+            if let Some(right) = node.child_by_field_name("right") {
+                walk_python_module_refs(right, source, binding_names, scopes, global_scopes, refs);
+            }
+            return;
+        }
+        "for_statement" => {
+            if let Some(left) = node.child_by_field_name("left") {
+                walk_python_assignment_lhs_refs(
+                    left,
+                    source,
+                    binding_names,
+                    scopes,
+                    global_scopes,
+                    refs,
+                );
+            }
+            if let Some(right) = node.child_by_field_name("right") {
+                walk_python_module_refs(right, source, binding_names, scopes, global_scopes, refs);
+            }
+            if let Some(body) = node.child_by_field_name("body") {
+                walk_python_module_refs(body, source, binding_names, scopes, global_scopes, refs);
+            }
+            if let Some(alt) = node.child_by_field_name("alternative") {
+                walk_python_module_refs(alt, source, binding_names, scopes, global_scopes, refs);
+            }
+            return;
+        }
+        "as_pattern" => {
+            let alias_id = node.child_by_field_name("alias").map(|n| n.id());
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if Some(child.id()) == alias_id || child.kind() == "as_pattern_target" {
+                    continue;
+                }
+                walk_python_module_refs(child, source, binding_names, scopes, global_scopes, refs);
+            }
+            return;
+        }
+        "except_clause" => {
+            let mut cursor = node.walk();
+            let named: Vec<_> = node.named_children(&mut cursor).collect();
+            for (idx, child) in named.iter().enumerate() {
+                if child.kind() == "as_pattern_target" || (idx > 0 && child.kind() == "identifier")
+                {
+                    continue;
+                }
+                walk_python_module_refs(*child, source, binding_names, scopes, global_scopes, refs);
+            }
+            return;
+        }
+        "list_comprehension"
+        | "set_comprehension"
+        | "dictionary_comprehension"
+        | "generator_expression" => {
+            let mut cursor = node.walk();
+            let children: Vec<_> = node.named_children(&mut cursor).collect();
+            let mut comp_vars = HashSet::new();
+            let mut first_for_right_id = None;
+            for child in &children {
+                if child.kind() == "for_in_clause" {
+                    if first_for_right_id.is_none() {
+                        if let Some(right) = child.child_by_field_name("right") {
+                            first_for_right_id = Some(right.id());
+                            walk_python_module_refs(
+                                right,
+                                source,
+                                binding_names,
+                                scopes,
+                                global_scopes,
+                                refs,
+                            );
+                        }
+                    }
+                    if let Some(left) = child.child_by_field_name("left") {
+                        let mut names = Vec::new();
+                        collect_binding_pattern_names(left, source, &mut names);
+                        comp_vars.extend(names);
+                    }
+                }
+            }
+            scopes.push(comp_vars);
+            for child in children {
+                if child.kind() == "for_in_clause" {
+                    if let Some(right) = child.child_by_field_name("right") {
+                        if Some(right.id()) != first_for_right_id {
+                            walk_python_module_refs(
+                                right,
+                                source,
+                                binding_names,
+                                scopes,
+                                global_scopes,
+                                refs,
+                            );
+                        }
+                    }
+                } else {
+                    walk_python_module_refs(
+                        child,
+                        source,
+                        binding_names,
+                        scopes,
+                        global_scopes,
+                        refs,
+                    );
+                }
+            }
+            scopes.pop();
+            return;
+        }
+        "lambda" => {
+            walk_python_param_defaults(node, source, binding_names, scopes, global_scopes, refs);
+            let lambda_params = python_collect_param_names(node, source);
+            scopes.push(lambda_params);
+            if let Some(body) = node.child_by_field_name("body") {
+                walk_python_module_refs(body, source, binding_names, scopes, global_scopes, refs);
+            }
+            scopes.pop();
+            return;
+        }
+        "function_definition" | "async_function_definition" => {
+            walk_python_param_defaults(node, source, binding_names, scopes, global_scopes, refs);
+            let (nested_scope, nested_globals) = python_function_scope(node, source);
+            scopes.push(nested_scope);
+            global_scopes.push(nested_globals);
+            if let Some(body) = node.child_by_field_name("body") {
+                walk_python_module_refs(body, source, binding_names, scopes, global_scopes, refs);
+            }
+            global_scopes.pop();
+            scopes.pop();
+            return;
+        }
+        "class_definition" => {
+            if let Some(superclasses) = node.child_by_field_name("superclasses") {
+                walk_python_module_refs(
+                    superclasses,
+                    source,
+                    binding_names,
+                    scopes,
+                    global_scopes,
+                    refs,
+                );
+            }
+            if let Some(body) = node.child_by_field_name("body") {
+                let mut class_locals = HashSet::new();
+                python_collect_function_local_bindings(
+                    body,
+                    node.id(),
+                    source,
+                    &HashSet::new(),
+                    &mut class_locals,
+                );
+                scopes.push(class_locals);
+                walk_python_module_refs(body, source, binding_names, scopes, global_scopes, refs);
+                scopes.pop();
+            }
+            return;
+        }
+        _ => {}
+    }
+
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        walk_python_module_refs(child, source, binding_names, scopes, global_scopes, refs);
+    }
+}
+
+fn ts_collect_param_names(func: tree_sitter::Node<'_>, source: &[u8]) -> HashSet<String> {
+    let mut names = Vec::new();
+    if let Some(parameters) = func.child_by_field_name("parameters") {
+        let mut cursor = parameters.walk();
+        for parameter in parameters.named_children(&mut cursor) {
+            let binding = parameter.child_by_field_name("pattern").or_else(|| {
+                (parameter.kind() == "rest_pattern")
+                    .then(|| parameter.named_child(0))
+                    .flatten()
+            });
+            if let Some(binding) = binding {
+                collect_binding_pattern_names(binding, source, &mut names);
+            } else if parameter.kind() == "identifier" {
+                collect_binding_pattern_names(parameter, source, &mut names);
+            }
+        }
+    } else if let Some(single_param) = func.child_by_field_name("parameter") {
+        collect_binding_pattern_names(single_param, source, &mut names);
+    }
+    names.into_iter().collect()
+}
+
+fn collect_ts_nested_local_bindings(
+    node: tree_sitter::Node<'_>,
+    enclosing_func: tree_sitter::Node<'_>,
+    source: &[u8],
+    bindings: &mut HashMap<usize, HashSet<String>>,
+) {
+    let mut active_func = enclosing_func;
+    if node.id() != enclosing_func.id()
+        && matches!(
+            node.kind(),
+            "function_declaration" | "function_expression" | "arrow_function" | "method_definition"
+        )
+    {
+        if node.kind() == "function_declaration" {
+            if let Some(name) = node.child_by_field_name("name") {
+                let scope = ts_declaration_binding_scope(node, enclosing_func, false);
+                let mut names = Vec::new();
+                collect_binding_pattern_names(name, source, &mut names);
+                bindings.entry(scope.id()).or_default().extend(names);
+            }
+        }
+        let nested_params = ts_collect_param_names(node, source);
+        bindings.entry(node.id()).or_default().extend(nested_params);
+        active_func = node;
+    } else {
+        match node.kind() {
+            "variable_declarator" => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    let function_scoped = node
+                        .parent()
+                        .is_some_and(|declaration| declaration.kind() == "variable_declaration");
+                    let scope = ts_declaration_binding_scope(node, active_func, function_scoped);
+                    let mut names = Vec::new();
+                    collect_binding_pattern_names(name, source, &mut names);
+                    bindings.entry(scope.id()).or_default().extend(names);
+                }
+            }
+            "class_declaration" | "enum_declaration" => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    let scope = ts_declaration_binding_scope(node, active_func, false);
+                    let mut names = Vec::new();
+                    collect_binding_pattern_names(name, source, &mut names);
+                    bindings.entry(scope.id()).or_default().extend(names);
+                }
+            }
+            "catch_clause" => {
+                if let Some(parameter) = node.child_by_field_name("parameter") {
+                    let mut names = Vec::new();
+                    collect_binding_pattern_names(parameter, source, &mut names);
+                    bindings.entry(node.id()).or_default().extend(names);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        collect_ts_nested_local_bindings(child, active_func, source, bindings);
+    }
+}
+
+fn is_ts_locally_bound(
+    node: tree_sitter::Node<'_>,
+    root_func: tree_sitter::Node<'_>,
+    name: &str,
+    bindings: &HashMap<usize, HashSet<String>>,
+) -> bool {
+    let mut ancestor = Some(node);
+    while let Some(scope) = ancestor {
+        if bindings
+            .get(&scope.id())
+            .is_some_and(|names| names.contains(name))
+        {
+            return true;
+        }
+        if scope.id() == root_func.id() {
+            break;
+        }
+        ancestor = scope.parent();
+    }
+    false
+}
+
+fn walk_ts_pattern_defaults(
+    node: tree_sitter::Node<'_>,
+    root_func: tree_sitter::Node<'_>,
+    source: &[u8],
+    binding_names: &HashSet<String>,
+    local_bindings: &HashMap<usize, HashSet<String>>,
+    refs: &mut HashSet<String>,
+) {
+    if node.kind() == "assignment_pattern" {
+        if let Some(right) = node.child_by_field_name("right") {
+            walk_ts_module_refs(
+                right,
+                root_func,
+                source,
+                binding_names,
+                local_bindings,
+                refs,
+            );
+        }
+        if let Some(left) = node.child_by_field_name("left") {
+            walk_ts_pattern_defaults(left, root_func, source, binding_names, local_bindings, refs);
+        }
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        walk_ts_pattern_defaults(
+            child,
+            root_func,
+            source,
+            binding_names,
+            local_bindings,
+            refs,
+        );
+    }
+}
+
+fn walk_ts_param_defaults(
+    func: tree_sitter::Node<'_>,
+    root_func: tree_sitter::Node<'_>,
+    source: &[u8],
+    binding_names: &HashSet<String>,
+    local_bindings: &HashMap<usize, HashSet<String>>,
+    refs: &mut HashSet<String>,
+) {
+    let Some(parameters) = func.child_by_field_name("parameters") else {
+        return;
+    };
+    let mut cursor = parameters.walk();
+    for param in parameters.named_children(&mut cursor) {
+        if let Some(value) = param.child_by_field_name("value") {
+            walk_ts_module_refs(
+                value,
+                root_func,
+                source,
+                binding_names,
+                local_bindings,
+                refs,
+            );
+        }
+        if let Some(pattern) = param.child_by_field_name("pattern") {
+            walk_ts_pattern_defaults(
+                pattern,
+                root_func,
+                source,
+                binding_names,
+                local_bindings,
+                refs,
+            );
+        }
+    }
+}
+
+fn walk_ts_module_refs(
+    node: tree_sitter::Node<'_>,
+    root_func: tree_sitter::Node<'_>,
+    source: &[u8],
+    binding_names: &HashSet<String>,
+    local_bindings: &HashMap<usize, HashSet<String>>,
+    refs: &mut HashSet<String>,
+) {
+    match node.kind() {
+        "identifier" | "shorthand_property_identifier" => {
+            let name = text(&node, source);
+            if binding_names.contains(name)
+                && !is_ts_locally_bound(node, root_func, name, local_bindings)
+            {
+                refs.insert(name.to_string());
+            }
+            return;
+        }
+        "member_expression" => {
+            if let Some(obj) = node.child_by_field_name("object") {
+                walk_ts_module_refs(obj, root_func, source, binding_names, local_bindings, refs);
+            }
+            return;
+        }
+        "pair" => {
+            if let Some(key) = node.child_by_field_name("key") {
+                if key.kind() == "computed_property_name" {
+                    walk_ts_module_refs(
+                        key,
+                        root_func,
+                        source,
+                        binding_names,
+                        local_bindings,
+                        refs,
+                    );
+                }
+            }
+            if let Some(value) = node.child_by_field_name("value") {
+                walk_ts_module_refs(
+                    value,
+                    root_func,
+                    source,
+                    binding_names,
+                    local_bindings,
+                    refs,
+                );
+            }
+            return;
+        }
+        "type_annotation"
+        | "type_arguments"
+        | "type_parameters"
+        | "interface_declaration"
+        | "type_alias_declaration"
+        | "import_statement"
+        | "break_statement"
+        | "continue_statement" => return,
+        "variable_declarator" => {
+            if let Some(name) = node.child_by_field_name("name") {
+                walk_ts_pattern_defaults(
+                    name,
+                    root_func,
+                    source,
+                    binding_names,
+                    local_bindings,
+                    refs,
+                );
+            }
+            if let Some(value) = node.child_by_field_name("value") {
+                walk_ts_module_refs(
+                    value,
+                    root_func,
+                    source,
+                    binding_names,
+                    local_bindings,
+                    refs,
+                );
+            }
+            return;
+        }
+        "labeled_statement" => {
+            if let Some(body) = node.child_by_field_name("body") {
+                walk_ts_module_refs(body, root_func, source, binding_names, local_bindings, refs);
+            }
+            return;
+        }
+        "function_declaration" | "function_expression" | "arrow_function" | "method_definition"
+            if node.id() != root_func.id() =>
+        {
+            walk_ts_param_defaults(node, root_func, source, binding_names, local_bindings, refs);
+            if let Some(body) = node.child_by_field_name("body") {
+                walk_ts_module_refs(body, root_func, source, binding_names, local_bindings, refs);
+            }
+            return;
+        }
+        "class_declaration" | "class" | "class_expression" => {
+            if let Some(body) = node.child_by_field_name("body") {
+                walk_ts_module_refs(body, root_func, source, binding_names, local_bindings, refs);
+            }
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if child.kind() == "class_heritage" {
+                    walk_ts_module_refs(
+                        child,
+                        root_func,
+                        source,
+                        binding_names,
+                        local_bindings,
+                        refs,
+                    );
+                }
+            }
+            return;
+        }
+        "public_field_definition" => {
+            if let Some(name) = node.child_by_field_name("name") {
+                if name.kind() == "computed_property_name" {
+                    walk_ts_module_refs(
+                        name,
+                        root_func,
+                        source,
+                        binding_names,
+                        local_bindings,
+                        refs,
+                    );
+                }
+            }
+            if let Some(value) = node.child_by_field_name("value") {
+                walk_ts_module_refs(
+                    value,
+                    root_func,
+                    source,
+                    binding_names,
+                    local_bindings,
+                    refs,
+                );
+            }
+            return;
+        }
+        _ => {}
+    }
+
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        walk_ts_module_refs(
+            child,
+            root_func,
+            source,
+            binding_names,
+            local_bindings,
+            refs,
+        );
+    }
+}
+
+fn function_referenced_module_bindings(
+    function: &tree_sitter::Node,
+    source: &[u8],
+    language: &Language,
+    module_bindings: &ModuleBindingsContext,
+) -> Vec<String> {
+    if module_bindings.binding_names.is_empty() {
+        return Vec::new();
+    }
+
+    let mut direct_refs = HashSet::new();
+    match language {
+        Language::Python => {
+            let mut empty_scopes = Vec::new();
+            let mut empty_globals = Vec::new();
+            walk_python_param_defaults(
+                *function,
+                source,
+                &module_bindings.binding_names,
+                &mut empty_scopes,
+                &mut empty_globals,
+                &mut direct_refs,
+            );
+            let (func_scope, func_globals) = python_function_scope(*function, source);
+            let mut scopes = vec![func_scope];
+            let mut global_scopes = vec![func_globals];
+            if let Some(body) = function.child_by_field_name("body") {
+                walk_python_module_refs(
+                    body,
+                    source,
+                    &module_bindings.binding_names,
+                    &mut scopes,
+                    &mut global_scopes,
+                    &mut direct_refs,
+                );
+            }
+        }
+        Language::TypeScript => {
+            let mut local_bindings = HashMap::new();
+            let params = ts_collect_param_names(*function, source);
+            local_bindings.insert(function.id(), params);
+            if let Some(body) = function.child_by_field_name("body") {
+                collect_ts_nested_local_bindings(body, *function, source, &mut local_bindings);
+            }
+            walk_ts_param_defaults(
+                *function,
+                *function,
+                source,
+                &module_bindings.binding_names,
+                &local_bindings,
+                &mut direct_refs,
+            );
+            if let Some(body) = function.child_by_field_name("body") {
+                walk_ts_module_refs(
+                    body,
+                    *function,
+                    source,
+                    &module_bindings.binding_names,
+                    &local_bindings,
+                    &mut direct_refs,
+                );
+            }
+        }
+    }
+
+    let mut expanded = HashSet::new();
+    for name in direct_refs {
+        expanded.extend(module_bindings.expand(&name));
+    }
+    let mut result: Vec<String> = expanded.into_iter().collect();
+    result.sort();
+    result
+}
+
+// ── Python AST-usage parameter type inference ───────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PyNumLit {
+    Int,
+    Float,
+}
+
+#[derive(Debug, Default)]
+struct PyParamEvidence {
+    default_type: Option<&'static str>,
+    default_disqualifies_primitive: bool,
+    ev_str: bool,
+    ev_strict_int: bool,
+    ev_int_add_sub: bool,
+    ev_int_cmp: bool,
+    ev_int_mul_div_pow: bool,
+    ev_float: bool,
+    disqualifies_all: bool,
+    disqualifies_numeric: bool,
+    disqualifies_str: bool,
+    disqualifies_bool: bool,
+    called_methods: HashSet<String>,
+}
+
+const PY_STR_EVIDENCE_METHODS: &[&str] = &[
+    "strip",
+    "lstrip",
+    "rstrip",
+    "split",
+    "rsplit",
+    "splitlines",
+    "lower",
+    "upper",
+    "casefold",
+    "startswith",
+    "endswith",
+    "replace",
+    "encode",
+    "isdigit",
+    "isalpha",
+    "isalnum",
+    "isspace",
+    "partition",
+    "rpartition",
+    "removeprefix",
+    "removesuffix",
+];
+
+const PY_STR_COMPATIBLE_EXTRA_METHODS: &[&str] = &[
+    "find",
+    "rfind",
+    "index",
+    "rindex",
+    "count",
+    "join",
+    "format",
+    "format_map",
+    "title",
+    "capitalize",
+    "swapcase",
+    "islower",
+    "isupper",
+    "istitle",
+    "isnumeric",
+    "isdecimal",
+    "isascii",
+    "isidentifier",
+    "isprintable",
+    "zfill",
+    "center",
+    "ljust",
+    "rjust",
+    "expandtabs",
+    "translate",
+    "maketrans",
+];
+
+const PY_INT_COMPATIBLE_METHODS: &[&str] = &["bit_length", "bit_count", "to_bytes", "is_integer"];
+const PY_FLOAT_COMPATIBLE_METHODS: &[&str] =
+    &["is_integer", "as_integer_ratio", "hex", "conjugate"];
+
+const PY_MATH_FLOAT_FUNCTIONS: &[&str] = &[
+    "sqrt", "isnan", "isfinite", "isinf", "floor", "ceil", "trunc", "fabs", "sin", "cos", "tan",
+    "asin", "acos", "atan", "atan2", "log", "log2", "log10", "exp", "pow", "degrees", "radians",
+    "sinh", "cosh", "tanh",
+];
+
+const PY_MATH_INT_FUNCTIONS: &[&str] = &["factorial", "gcd", "lcm", "isqrt", "comb", "perm"];
+
+const PY_RE_ARG1_STRING_FUNCTIONS: &[&str] = &[
+    "match",
+    "search",
+    "fullmatch",
+    "findall",
+    "finditer",
+    "split",
+];
+
+const PY_COERCION_BUILTINS: &[&str] = &[
+    "str", "repr", "bytes", "int", "float", "bool", "list", "tuple", "dict", "set", "Path",
+];
+
+impl PyParamEvidence {
+    fn resolve(&self) -> Option<&'static str> {
+        if self.disqualifies_all || self.default_disqualifies_primitive {
+            return None;
+        }
+        let has_str = self.ev_str || self.default_type == Some("str");
+        let has_float = self.ev_float || self.default_type == Some("float");
+        let has_int = self.ev_strict_int
+            || self.ev_int_add_sub
+            || (self.ev_int_cmp && self.ev_int_mul_div_pow)
+            || self.default_type == Some("int");
+        let has_bool = self.default_type == Some("bool");
+
+        let any_numeric_signal = self.ev_strict_int
+            || self.ev_int_add_sub
+            || self.ev_int_cmp
+            || self.ev_int_mul_div_pow
+            || self.ev_float
+            || matches!(self.default_type, Some("int" | "float"));
+
+        if has_str && (any_numeric_signal || has_bool) {
+            return None;
+        }
+        if has_bool && (has_str || any_numeric_signal) {
+            return None;
+        }
+        if self.ev_strict_int && has_float {
+            return None;
+        }
+
+        if has_str {
+            if self.disqualifies_str {
+                return None;
+            }
+            let methods_ok = self.called_methods.iter().all(|m| {
+                PY_STR_EVIDENCE_METHODS.contains(&m.as_str())
+                    || PY_STR_COMPATIBLE_EXTRA_METHODS.contains(&m.as_str())
+            });
+            return methods_ok.then_some("str");
+        }
+        if has_float {
+            if self.disqualifies_numeric {
+                return None;
+            }
+            let methods_ok = self
+                .called_methods
+                .iter()
+                .all(|m| PY_FLOAT_COMPATIBLE_METHODS.contains(&m.as_str()));
+            return methods_ok.then_some("float");
+        }
+        if has_int {
+            if self.disqualifies_numeric {
+                return None;
+            }
+            let methods_ok = self
+                .called_methods
+                .iter()
+                .all(|m| PY_INT_COMPATIBLE_METHODS.contains(&m.as_str()));
+            return methods_ok.then_some("int");
+        }
+        if has_bool {
+            if self.disqualifies_numeric
+                || self.disqualifies_bool
+                || !self.called_methods.is_empty()
+            {
+                return None;
+            }
+            return Some("bool");
+        }
+        None
+    }
+}
+
+fn unwrap_py_parens(mut node: tree_sitter::Node<'_>) -> tree_sitter::Node<'_> {
+    while node.kind() == "parenthesized_expression" {
+        match node.named_child(0) {
+            Some(inner) => node = inner,
+            None => break,
+        }
+    }
+    node
+}
+
+fn py_is_bytes_string_literal(node: tree_sitter::Node<'_>, source: &[u8]) -> bool {
+    let raw = text(&node, source).trim_start();
+    let prefix: String = raw
+        .chars()
+        .take_while(|ch| !matches!(ch, '\'' | '"'))
+        .collect();
+    prefix.chars().any(|ch| matches!(ch, 'b' | 'B'))
+}
+
+fn py_is_non_bytes_string_literal(node: tree_sitter::Node<'_>, source: &[u8]) -> bool {
+    let node = unwrap_py_parens(node);
+    matches!(node.kind(), "string" | "concatenated_string")
+        && !py_is_bytes_string_literal(node, source)
+}
+
+fn py_numeric_literal_kind(node: tree_sitter::Node<'_>, source: &[u8]) -> Option<PyNumLit> {
+    let node = unwrap_py_parens(node);
+    match node.kind() {
+        "integer" => Some(PyNumLit::Int),
+        "float" => Some(PyNumLit::Float),
+        "unary_operator" => {
+            let operand = node.child_by_field_name("argument")?;
+            let op = text(&node, source)[..operand.start_byte().saturating_sub(node.start_byte())]
+                .trim();
+            if !matches!(op, "+" | "-") {
+                return None;
+            }
+            py_numeric_literal_kind(operand, source)
+        }
+        _ => None,
+    }
+}
+
+fn py_unshadowed_param<'a>(
+    node: tree_sitter::Node<'a>,
+    source: &'a [u8],
+    evidence: &HashMap<String, PyParamEvidence>,
+    shadowed: &HashSet<String>,
+) -> Option<&'a str> {
+    let node = unwrap_py_parens(node);
+    if node.kind() != "identifier" {
+        return None;
+    }
+    let name = text(&node, source);
+    if evidence.contains_key(name) && !shadowed.contains(name) {
+        Some(name)
+    } else {
+        None
+    }
+}
+
+fn py_apply_default_literal_evidence(
+    value: tree_sitter::Node<'_>,
+    source: &[u8],
+    ev: &mut PyParamEvidence,
+) {
+    let value = unwrap_py_parens(value);
+    match value.kind() {
+        "true" | "false" => ev.default_type = Some("bool"),
+        "integer" => ev.default_type = Some("int"),
+        "float" => ev.default_type = Some("float"),
+        "unary_operator" => match py_numeric_literal_kind(value, source) {
+            Some(PyNumLit::Int) => ev.default_type = Some("int"),
+            Some(PyNumLit::Float) => ev.default_type = Some("float"),
+            None => {}
+        },
+        "string" | "concatenated_string" => {
+            if py_is_bytes_string_literal(value, source) {
+                ev.default_disqualifies_primitive = true;
+            } else {
+                ev.default_type = Some("str");
+            }
+        }
+        "list" | "dictionary" | "set" | "tuple" => {
+            ev.default_disqualifies_primitive = true;
+        }
+        "none" => {}
+        _ => {}
+    }
+}
+
+fn py_expr_is_simple_int_offset_of_param<'a>(
+    node: tree_sitter::Node<'a>,
+    source: &'a [u8],
+    evidence: &HashMap<String, PyParamEvidence>,
+    shadowed: &HashSet<String>,
+) -> Option<&'a str> {
+    let node = unwrap_py_parens(node);
+    if let Some(name) = py_unshadowed_param(node, source, evidence, shadowed) {
+        return Some(name);
+    }
+    if node.kind() == "binary_operator" {
+        let op = node
+            .child_by_field_name("operator")
+            .map(|n| text(&n, source).trim())
+            .unwrap_or("");
+        if matches!(op, "+" | "-") {
+            let left = node.child_by_field_name("left")?;
+            let right = node.child_by_field_name("right")?;
+            if let Some(name) = py_unshadowed_param(left, source, evidence, shadowed) {
+                if py_numeric_literal_kind(right, source) == Some(PyNumLit::Int) {
+                    return Some(name);
+                }
+            }
+            if let Some(name) = py_unshadowed_param(right, source, evidence, shadowed) {
+                if py_numeric_literal_kind(left, source) == Some(PyNumLit::Int) {
+                    return Some(name);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn py_parent_attribute_on_expr<'a>(
+    node: tree_sitter::Node<'a>,
+    source: &'a [u8],
+) -> Option<&'a str> {
+    let mut current = node;
+    while let Some(parent) = current.parent() {
+        if parent.kind() == "parenthesized_expression" {
+            current = parent;
+            continue;
+        }
+        if parent.kind() == "attribute"
+            && parent
+                .child_by_field_name("object")
+                .is_some_and(|obj| obj.id() == current.id())
+        {
+            return parent
+                .child_by_field_name("attribute")
+                .map(|attr| text(&attr, source));
+        }
+        break;
+    }
+    None
+}
+
+fn py_is_coercion_rhs(rhs: tree_sitter::Node<'_>, source: &[u8]) -> bool {
+    let rhs = unwrap_py_parens(rhs);
+    if rhs.kind() != "call" {
+        return false;
+    }
+    let Some(callee) = rhs.child_by_field_name("function") else {
+        return false;
+    };
+    let callee_text = text(&callee, source).trim();
+    PY_COERCION_BUILTINS.contains(&callee_text)
+        || matches!(callee_text, "json.dumps" | "json.loads")
+}
+
+fn walk_python_param_evidence(
+    node: tree_sitter::Node<'_>,
+    source: &[u8],
+    evidence: &mut HashMap<String, PyParamEvidence>,
+    shadowed: &HashSet<String>,
+) {
+    match node.kind() {
+        "class_definition" | "import_statement" | "import_from_statement" | "type" => return,
+        "function_definition" | "async_function_definition" => {
+            let (nested_scope, _) = python_function_scope(node, source);
+            let mut child_shadowed = shadowed.clone();
+            child_shadowed.extend(nested_scope);
+            if let Some(body) = node.child_by_field_name("body") {
+                walk_python_param_evidence(body, source, evidence, &child_shadowed);
+            }
+            return;
+        }
+        "lambda" => {
+            let mut child_shadowed = shadowed.clone();
+            child_shadowed.extend(python_collect_param_names(node, source));
+            if let Some(body) = node.child_by_field_name("body") {
+                walk_python_param_evidence(body, source, evidence, &child_shadowed);
+            }
+            return;
+        }
+        "list_comprehension"
+        | "set_comprehension"
+        | "dictionary_comprehension"
+        | "generator_expression" => {
+            let mut cursor = node.walk();
+            let children: Vec<_> = node.named_children(&mut cursor).collect();
+            let mut child_shadowed = shadowed.clone();
+            let mut first_for_right_id = None;
+            for child in &children {
+                if child.kind() == "for_in_clause" {
+                    if first_for_right_id.is_none() {
+                        if let Some(right) = child.child_by_field_name("right") {
+                            first_for_right_id = Some(right.id());
+                            if let Some(name) =
+                                py_unshadowed_param(right, source, evidence, shadowed)
+                            {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    ev.disqualifies_numeric = true;
+                                }
+                            }
+                            walk_python_param_evidence(right, source, evidence, shadowed);
+                        }
+                    }
+                    if let Some(left) = child.child_by_field_name("left") {
+                        let mut names = Vec::new();
+                        collect_binding_pattern_names(left, source, &mut names);
+                        child_shadowed.extend(names);
+                    }
+                }
+            }
+            for child in children {
+                if child.kind() == "for_in_clause" {
+                    if let Some(right) = child.child_by_field_name("right") {
+                        if Some(right.id()) != first_for_right_id {
+                            if let Some(name) =
+                                py_unshadowed_param(right, source, evidence, &child_shadowed)
+                            {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    ev.disqualifies_numeric = true;
+                                }
+                            }
+                            walk_python_param_evidence(right, source, evidence, &child_shadowed);
+                        }
+                    }
+                } else {
+                    walk_python_param_evidence(child, source, evidence, &child_shadowed);
+                }
+            }
+            return;
+        }
+        "block" => {
+            let mut block_shadowed = shadowed.clone();
+            let mut cursor = node.walk();
+            for stmt in node.named_children(&mut cursor) {
+                walk_python_param_evidence(stmt, source, evidence, &block_shadowed);
+                if stmt.kind() == "expression_statement" {
+                    if let Some(assign) = stmt.named_child(0).filter(|n| n.kind() == "assignment") {
+                        if let (Some(left), Some(right)) = (
+                            assign.child_by_field_name("left"),
+                            assign.child_by_field_name("right"),
+                        ) {
+                            if left.kind() == "identifier"
+                                && evidence.contains_key(text(&left, source))
+                                && py_is_coercion_rhs(right, source)
+                            {
+                                block_shadowed.insert(text(&left, source).to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        "call" => {
+            let callee = node.child_by_field_name("function");
+            let args_node = node.child_by_field_name("arguments");
+            if let Some(callee) = callee {
+                // Direct call on parameter: p(...) -> callable, never primitive
+                if let Some(name) = py_unshadowed_param(callee, source, evidence, shadowed) {
+                    if let Some(ev) = evidence.get_mut(name) {
+                        ev.disqualifies_all = true;
+                    }
+                }
+
+                // Method call on parameter: p.method(...)
+                if callee.kind() == "attribute" {
+                    if let (Some(obj), Some(attr)) = (
+                        callee.child_by_field_name("object"),
+                        callee.child_by_field_name("attribute"),
+                    ) {
+                        if let Some(name) = py_unshadowed_param(obj, source, evidence, shadowed) {
+                            let method = text(&attr, source);
+                            let has_kwargs = args_node.is_some_and(|args| {
+                                let mut c = args.walk();
+                                let any_kw = args
+                                    .named_children(&mut c)
+                                    .any(|arg| arg.kind() == "keyword_argument");
+                                any_kw
+                            });
+                            if let Some(ev) = evidence.get_mut(name) {
+                                if method == "replace" && has_kwargs {
+                                    // e.g. datetime.replace(year=2020) is not str.replace
+                                    ev.disqualifies_all = true;
+                                } else {
+                                    if PY_STR_EVIDENCE_METHODS.contains(&method) {
+                                        ev.ev_str = true;
+                                    }
+                                    ev.called_methods.insert(method.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Known stdlib/builtin function calls taking p as an argument
+                if let Some(args_node) = args_node {
+                    let mut pos_args = Vec::new();
+                    let mut kw_args: Vec<(&str, tree_sitter::Node<'_>)> = Vec::new();
+                    let mut arg_cursor = args_node.walk();
+                    for arg in args_node.named_children(&mut arg_cursor) {
+                        if arg.kind() == "keyword_argument" {
+                            if let (Some(k), Some(v)) = (
+                                arg.child_by_field_name("name"),
+                                arg.child_by_field_name("value"),
+                            ) {
+                                kw_args.push((text(&k, source), v));
+                            }
+                        } else if !matches!(arg.kind(), "list_splat" | "dictionary_splat") {
+                            pos_args.push(arg);
+                        }
+                    }
+
+                    let callee_compact: String = text(&callee, source)
+                        .chars()
+                        .filter(|ch| !ch.is_whitespace())
+                        .collect();
+
+                    if callee.kind() == "identifier" {
+                        match text(&callee, source) {
+                            "range" if !shadowed.contains("range") => {
+                                for arg in &pos_args {
+                                    if let Some(name) = py_expr_is_simple_int_offset_of_param(
+                                        *arg, source, evidence, shadowed,
+                                    ) {
+                                        if let Some(ev) = evidence.get_mut(name) {
+                                            ev.ev_strict_int = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                    }
+                                }
+                            }
+                            "len" if !shadowed.contains("len") => {
+                                if let Some(first) = pos_args.first() {
+                                    if let Some(name) =
+                                        py_unshadowed_param(*first, source, evidence, shadowed)
+                                    {
+                                        if let Some(ev) = evidence.get_mut(name) {
+                                            ev.disqualifies_numeric = true;
+                                        }
+                                    }
+                                }
+                            }
+                            "getattr" | "hasattr" | "setattr" | "delattr" => {
+                                if let Some(first) = pos_args.first() {
+                                    if let Some(name) =
+                                        py_unshadowed_param(*first, source, evidence, shadowed)
+                                    {
+                                        if let Some(ev) = evidence.get_mut(name) {
+                                            ev.disqualifies_all = true;
+                                        }
+                                    }
+                                }
+                            }
+                            "urlparse" | "urlsplit" => {
+                                let target = pos_args.first().copied().or_else(|| {
+                                    kw_args.iter().find(|(k, _)| *k == "url").map(|(_, v)| *v)
+                                });
+                                if let Some(arg) = target {
+                                    if let Some(name) =
+                                        py_unshadowed_param(arg, source, evidence, shadowed)
+                                    {
+                                        if let Some(ev) = evidence.get_mut(name) {
+                                            ev.ev_str = true;
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    } else if matches!(
+                        callee_compact.as_str(),
+                        "urllib.parse.urlparse" | "urllib.parse.urlsplit"
+                    ) {
+                        let target = pos_args
+                            .first()
+                            .copied()
+                            .or_else(|| kw_args.iter().find(|(k, _)| *k == "url").map(|(_, v)| *v));
+                        if let Some(arg) = target {
+                            if let Some(name) = py_unshadowed_param(arg, source, evidence, shadowed)
+                            {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    ev.ev_str = true;
+                                }
+                            }
+                        }
+                    } else if callee.kind() == "attribute" {
+                        if let (Some(obj), Some(attr)) = (
+                            callee.child_by_field_name("object"),
+                            callee.child_by_field_name("attribute"),
+                        ) {
+                            let obj_text = text(&obj, source);
+                            let fn_name = text(&attr, source);
+                            if obj.kind() == "identifier" && obj_text == "re" {
+                                if PY_RE_ARG1_STRING_FUNCTIONS.contains(&fn_name) {
+                                    let target = pos_args.get(1).copied().or_else(|| {
+                                        kw_args
+                                            .iter()
+                                            .find(|(k, _)| *k == "string")
+                                            .map(|(_, v)| *v)
+                                    });
+                                    if let Some(arg) = target {
+                                        if let Some(name) =
+                                            py_unshadowed_param(arg, source, evidence, shadowed)
+                                        {
+                                            if let Some(ev) = evidence.get_mut(name) {
+                                                ev.ev_str = true;
+                                            }
+                                        }
+                                    }
+                                } else if matches!(fn_name, "sub" | "subn") {
+                                    let target = pos_args.get(2).copied().or_else(|| {
+                                        kw_args
+                                            .iter()
+                                            .find(|(k, _)| *k == "string")
+                                            .map(|(_, v)| *v)
+                                    });
+                                    if let Some(arg) = target {
+                                        if let Some(name) =
+                                            py_unshadowed_param(arg, source, evidence, shadowed)
+                                        {
+                                            if let Some(ev) = evidence.get_mut(name) {
+                                                ev.ev_str = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if obj.kind() == "identifier" && obj_text == "math" {
+                                if PY_MATH_FLOAT_FUNCTIONS.contains(&fn_name) {
+                                    let limit = if matches!(fn_name, "atan2" | "log" | "pow") {
+                                        2
+                                    } else {
+                                        1
+                                    };
+                                    for arg in pos_args.iter().take(limit) {
+                                        if let Some(name) =
+                                            py_unshadowed_param(*arg, source, evidence, shadowed)
+                                        {
+                                            if let Some(ev) = evidence.get_mut(name) {
+                                                ev.ev_float = true;
+                                                ev.disqualifies_str = true;
+                                                ev.disqualifies_bool = true;
+                                            }
+                                        }
+                                    }
+                                } else if PY_MATH_INT_FUNCTIONS.contains(&fn_name) {
+                                    for arg in &pos_args {
+                                        if let Some(name) =
+                                            py_unshadowed_param(*arg, source, evidence, shadowed)
+                                        {
+                                            if let Some(ev) = evidence.get_mut(name) {
+                                                ev.ev_strict_int = true;
+                                                ev.disqualifies_str = true;
+                                                ev.disqualifies_bool = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "attribute" => {
+            let is_callee = node.parent().is_some_and(|parent| {
+                parent.kind() == "call"
+                    && parent
+                        .child_by_field_name("function")
+                        .is_some_and(|f| f.id() == node.id())
+            });
+            if !is_callee {
+                if let Some(obj) = node.child_by_field_name("object") {
+                    if let Some(name) = py_unshadowed_param(obj, source, evidence, shadowed) {
+                        if let Some(ev) = evidence.get_mut(name) {
+                            ev.disqualifies_all = true;
+                        }
+                    }
+                }
+            }
+        }
+        "subscript" => {
+            if let Some(val) = node.child_by_field_name("value") {
+                if let Some(name) = py_unshadowed_param(val, source, evidence, shadowed) {
+                    let is_nested = node.parent().is_some_and(|parent| {
+                        parent.kind() == "subscript"
+                            && parent
+                                .child_by_field_name("value")
+                                .is_some_and(|outer_val| outer_val.id() == node.id())
+                    });
+                    let is_mutated = node.parent().is_some_and(|parent| {
+                        (matches!(parent.kind(), "assignment" | "augmented_assignment")
+                            && parent
+                                .child_by_field_name("left")
+                                .is_some_and(|left| left.id() == node.id()))
+                            || parent.kind() == "delete_statement"
+                    });
+                    let mut sub_cursor = node.walk();
+                    let sub_children: Vec<_> = node
+                        .children_by_field_name("subscript", &mut sub_cursor)
+                        .collect();
+                    let has_non_int_key = sub_children.len() > 1
+                        || sub_children.iter().any(|idx| {
+                            py_is_non_bytes_string_literal(*idx, source)
+                                || matches!(idx.kind(), "tuple" | "expression_list")
+                        });
+                    if let Some(ev) = evidence.get_mut(name) {
+                        ev.disqualifies_numeric = true;
+                        if is_nested || is_mutated || has_non_int_key {
+                            ev.disqualifies_all = true;
+                        }
+                    }
+                }
+            }
+        }
+        "for_statement" => {
+            if let Some(right) = node.child_by_field_name("right") {
+                if let Some(name) = py_unshadowed_param(right, source, evidence, shadowed) {
+                    if let Some(ev) = evidence.get_mut(name) {
+                        ev.disqualifies_numeric = true;
+                    }
+                }
+            }
+        }
+        "with_item" => {
+            if let Some(val) = node
+                .child_by_field_name("value")
+                .or_else(|| node.named_child(0))
+            {
+                let target = if val.kind() == "as_pattern" {
+                    val.named_child(0).unwrap_or(val)
+                } else {
+                    val
+                };
+                if let Some(name) = py_unshadowed_param(target, source, evidence, shadowed) {
+                    if let Some(ev) = evidence.get_mut(name) {
+                        ev.disqualifies_all = true;
+                    }
+                }
+            }
+        }
+        "await" => {
+            if let Some(inner) = node.named_child(0) {
+                if let Some(name) = py_unshadowed_param(inner, source, evidence, shadowed) {
+                    if let Some(ev) = evidence.get_mut(name) {
+                        ev.disqualifies_all = true;
+                    }
+                }
+            }
+        }
+        "unary_operator" => {
+            if let Some(operand) = node.child_by_field_name("argument") {
+                let op = text(&node, source)
+                    [..operand.start_byte().saturating_sub(node.start_byte())]
+                    .trim();
+                if let Some(name) = py_unshadowed_param(operand, source, evidence, shadowed) {
+                    if let Some(ev) = evidence.get_mut(name) {
+                        match op {
+                            "~" => {
+                                ev.ev_strict_int = true;
+                                ev.disqualifies_str = true;
+                                ev.disqualifies_bool = true;
+                            }
+                            "-" | "+" => {
+                                ev.disqualifies_str = true;
+                                ev.disqualifies_bool = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        "binary_operator" => {
+            if let (Some(left), Some(operator), Some(right)) = (
+                node.child_by_field_name("left"),
+                node.child_by_field_name("operator"),
+                node.child_by_field_name("right"),
+            ) {
+                let op = text(&operator, source).trim();
+                let left_param = py_unshadowed_param(left, source, evidence, shadowed);
+                let right_param = py_unshadowed_param(right, source, evidence, shadowed);
+
+                // e.g. numpy/pandas `(arr + 1).mean()` or `(arr - 1).shape`
+                if let Some(attr) = py_parent_attribute_on_expr(node, source) {
+                    let primitive_attr = PY_INT_COMPATIBLE_METHODS.contains(&attr)
+                        || PY_FLOAT_COMPATIBLE_METHODS.contains(&attr)
+                        || PY_STR_EVIDENCE_METHODS.contains(&attr)
+                        || PY_STR_COMPATIBLE_EXTRA_METHODS.contains(&attr);
+                    if !primitive_attr {
+                        for name in [left_param, right_param].into_iter().flatten() {
+                            if let Some(ev) = evidence.get_mut(name) {
+                                ev.disqualifies_all = true;
+                            }
+                        }
+                    }
+                }
+
+                match op {
+                    "&" | "|" | "^" | "<<" | ">>" => {
+                        for name in [left_param, right_param].into_iter().flatten() {
+                            if let Some(ev) = evidence.get_mut(name) {
+                                ev.ev_strict_int = true;
+                                ev.disqualifies_str = true;
+                                ev.disqualifies_bool = true;
+                            }
+                        }
+                    }
+                    "//" => {
+                        for (param, other) in [(left_param, right), (right_param, left)] {
+                            if let Some(name) = param {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    ev.disqualifies_str = true;
+                                    ev.disqualifies_bool = true;
+                                    match py_numeric_literal_kind(other, source) {
+                                        Some(PyNumLit::Float) => ev.ev_float = true,
+                                        _ => ev.ev_int_add_sub = true,
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "%" => {
+                        // Avoid `str % p` formatting when left side is a string literal.
+                        if !py_is_non_bytes_string_literal(left, source) {
+                            if let Some(name) = left_param {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    match py_numeric_literal_kind(right, source) {
+                                        Some(PyNumLit::Float) => {
+                                            ev.ev_float = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        Some(PyNumLit::Int) => {
+                                            ev.ev_int_add_sub = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        None if unwrap_py_parens(right).kind() == "identifier" => {
+                                            ev.ev_int_add_sub = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        None => {}
+                                    }
+                                }
+                            }
+                            if let Some(name) = right_param {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    match py_numeric_literal_kind(left, source) {
+                                        Some(PyNumLit::Float) => {
+                                            ev.ev_float = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        Some(PyNumLit::Int) => {
+                                            ev.ev_int_add_sub = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        None => {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "+" | "-" => {
+                        for (param, other) in [(left_param, right), (right_param, left)] {
+                            if let Some(name) = param {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    match py_numeric_literal_kind(other, source) {
+                                        Some(PyNumLit::Int) => {
+                                            ev.ev_int_add_sub = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        Some(PyNumLit::Float) => {
+                                            ev.ev_float = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        None if op == "+"
+                                            && py_is_non_bytes_string_literal(other, source) =>
+                                        {
+                                            ev.ev_str = true;
+                                            ev.disqualifies_numeric = true;
+                                        }
+                                        None => {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "*" | "/" | "**" => {
+                        for (param, other) in [(left_param, right), (right_param, left)] {
+                            if let Some(name) = param {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    match py_numeric_literal_kind(other, source) {
+                                        Some(PyNumLit::Float) => {
+                                            ev.ev_float = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        Some(PyNumLit::Int) => {
+                                            ev.ev_int_mul_div_pow = true;
+                                            if matches!(op, "/" | "**") {
+                                                ev.disqualifies_str = true;
+                                            }
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        None => {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        "augmented_assignment" => {
+            if let (Some(left), Some(right)) = (
+                node.child_by_field_name("left"),
+                node.child_by_field_name("right"),
+            ) {
+                let op = node
+                    .child_by_field_name("operator")
+                    .map(|n| text(&n, source).trim().to_string())
+                    .unwrap_or_else(|| {
+                        let start = left.end_byte().saturating_sub(node.start_byte());
+                        let end = right.start_byte().saturating_sub(node.start_byte());
+                        text(&node, source)
+                            .get(start..end)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string()
+                    });
+                if let Some(name) = py_unshadowed_param(left, source, evidence, shadowed) {
+                    if let Some(ev) = evidence.get_mut(name) {
+                        match op.as_str() {
+                            "&=" | "|=" | "^=" | "<<=" | ">>=" => {
+                                ev.ev_strict_int = true;
+                                ev.disqualifies_str = true;
+                                ev.disqualifies_bool = true;
+                            }
+                            "//=" | "%=" => {
+                                ev.disqualifies_str = true;
+                                ev.disqualifies_bool = true;
+                                match py_numeric_literal_kind(right, source) {
+                                    Some(PyNumLit::Float) => ev.ev_float = true,
+                                    _ => ev.ev_int_add_sub = true,
+                                }
+                            }
+                            "+=" | "-=" => match py_numeric_literal_kind(right, source) {
+                                Some(PyNumLit::Int) => {
+                                    ev.ev_int_add_sub = true;
+                                    ev.disqualifies_str = true;
+                                    ev.disqualifies_bool = true;
+                                }
+                                Some(PyNumLit::Float) => {
+                                    ev.ev_float = true;
+                                    ev.disqualifies_str = true;
+                                    ev.disqualifies_bool = true;
+                                }
+                                None if op == "+="
+                                    && py_is_non_bytes_string_literal(right, source) =>
+                                {
+                                    ev.ev_str = true;
+                                    ev.disqualifies_numeric = true;
+                                }
+                                None => {}
+                            },
+                            "*=" | "/=" | "**=" => match py_numeric_literal_kind(right, source) {
+                                Some(PyNumLit::Float) => {
+                                    ev.ev_float = true;
+                                    ev.disqualifies_str = true;
+                                    ev.disqualifies_bool = true;
+                                }
+                                Some(PyNumLit::Int) => {
+                                    ev.ev_int_mul_div_pow = true;
+                                    if matches!(op.as_str(), "/=" | "**=") {
+                                        ev.disqualifies_str = true;
+                                    }
+                                    ev.disqualifies_bool = true;
+                                }
+                                None => {}
+                            },
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        "comparison_operator" => {
+            let mut terms: Vec<tree_sitter::Node<'_>> = Vec::new();
+            let mut ops: Vec<String> = Vec::new();
+            let mut current_op = String::new();
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                if child.kind() == "comment" {
+                    continue;
+                }
+                if child.is_named() {
+                    if !terms.is_empty() {
+                        ops.push(current_op.trim().to_string());
+                        current_op.clear();
+                    }
+                    terms.push(child);
+                } else {
+                    let token = text(&child, source).trim();
+                    if !token.is_empty() {
+                        if !current_op.is_empty() {
+                            current_op.push(' ');
+                        }
+                        current_op.push_str(token);
+                    }
+                }
+            }
+
+            // e.g. numpy/pandas `(arr > 0).sum()` or `(arr < 0).any()`
+            if py_parent_attribute_on_expr(node, source).is_some() {
+                for term in &terms {
+                    if let Some(name) = py_unshadowed_param(*term, source, evidence, shadowed) {
+                        if let Some(ev) = evidence.get_mut(name) {
+                            ev.disqualifies_all = true;
+                        }
+                    }
+                }
+            }
+
+            for (idx, op) in ops.iter().enumerate() {
+                let (Some(&lhs), Some(&rhs)) = (terms.get(idx), terms.get(idx + 1)) else {
+                    continue;
+                };
+                match op.as_str() {
+                    "in" | "not in" => {
+                        if let Some(name) = py_unshadowed_param(rhs, source, evidence, shadowed) {
+                            if let Some(ev) = evidence.get_mut(name) {
+                                ev.disqualifies_numeric = true;
+                            }
+                        }
+                    }
+                    "<" | "<=" | ">" | ">=" => {
+                        for (param_node, other_node) in [(lhs, rhs), (rhs, lhs)] {
+                            if let Some(name) =
+                                py_unshadowed_param(param_node, source, evidence, shadowed)
+                            {
+                                if let Some(ev) = evidence.get_mut(name) {
+                                    match py_numeric_literal_kind(other_node, source) {
+                                        Some(PyNumLit::Int) => {
+                                            ev.ev_int_cmp = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        Some(PyNumLit::Float) => {
+                                            ev.ev_float = true;
+                                            ev.disqualifies_str = true;
+                                            ev.disqualifies_bool = true;
+                                        }
+                                        None => {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "==" | "!=" => {
+                        for (param_node, other_node) in [(lhs, rhs), (rhs, lhs)] {
+                            if let Some(name) =
+                                py_unshadowed_param(param_node, source, evidence, shadowed)
+                            {
+                                if py_numeric_literal_kind(other_node, source)
+                                    == Some(PyNumLit::Float)
+                                {
+                                    if let Some(ev) = evidence.get_mut(name) {
+                                        ev.ev_float = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        walk_python_param_evidence(child, source, evidence, shadowed);
+    }
+}
+
+fn infer_python_param_types(func: &tree_sitter::Node, params: &mut [ParamInfo], source: &[u8]) {
+    let mut evidence: HashMap<String, PyParamEvidence> = params
+        .iter()
+        .filter(|param| param.type_annotation.is_none() && !param.is_variadic())
+        .map(|param| (param.name.clone(), PyParamEvidence::default()))
+        .collect();
+    if evidence.is_empty() {
+        return;
+    }
+
+    // Collect default-value literal evidence from AST parameter defaults.
+    if let Some(params_node) = func.child_by_field_name("parameters") {
+        let mut cursor = params_node.walk();
+        for child in params_node.named_children(&mut cursor) {
+            if child.kind() == "default_parameter" {
+                if let (Some(name_node), Some(value_node)) = (
+                    child.child_by_field_name("name"),
+                    child.child_by_field_name("value"),
+                ) {
+                    let name = text(&name_node, source);
+                    if let Some(ev) = evidence.get_mut(name) {
+                        py_apply_default_literal_evidence(value_node, source, ev);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(body) = func.child_by_field_name("body") {
+        let shadowed = HashSet::new();
+        walk_python_param_evidence(body, source, &mut evidence, &shadowed);
+    }
+
+    for param in params.iter_mut() {
+        if param.type_annotation.is_none() && !param.is_variadic() {
+            if let Some(ev) = evidence.get(&param.name) {
+                param.inferred_type = ev.resolve().map(str::to_string);
+            }
+        }
+    }
+}
+
 // ── Python ──────────────────────────────────────────────────────────────────
 
 fn python_returned_callable_names(callable: tree_sitter::Node<'_>, source: &[u8]) -> Vec<String> {
@@ -1602,6 +4080,7 @@ fn python_returned_callable_names(callable: tree_sitter::Node<'_>, source: &[u8]
 fn discover_python_instances(
     root: &tree_sitter::Node,
     source: &[u8],
+    module_bindings: &ModuleBindingsContext,
     functions: &mut Vec<FunctionInfo>,
 ) {
     fn literal(
@@ -1828,6 +4307,14 @@ fn discover_python_instances(
             function.is_nested = false;
             function.is_exported = true;
             function.invocation_target = recipe.as_ref().map(|recipe| format!("{recipe}.{method}"));
+            if module_bindings.binding_names.contains(&instance) {
+                for dep in module_bindings.expand(&instance) {
+                    if !function.referenced_module_bindings.contains(&dep) {
+                        function.referenced_module_bindings.push(dep);
+                    }
+                }
+                function.referenced_module_bindings.sort();
+            }
             bound.push(function);
         }
     }
@@ -1837,6 +4324,7 @@ fn discover_python_instances(
 fn visit_python(
     node: &tree_sitter::Node,
     source: &[u8],
+    module_bindings: &ModuleBindingsContext,
     functions: &mut Vec<FunctionInfo>,
     classes: &mut Vec<ClassInfo>,
     imports: &mut Vec<ImportInfo>,
@@ -1851,13 +4339,20 @@ fn visit_python(
                 .unwrap_or_default();
             let is_method = has_self_or_cls_first_param(node, source);
             let is_exported = !is_method && func_depth == 0 && !name.starts_with('_');
-            let params = extract_python_params(node, source);
+            let mut params = extract_python_params(node, source);
+            infer_python_param_types(node, &mut params, source);
             let return_type = node
                 .child_by_field_name("return_type")
                 .map(|n| text(&n, source).to_string());
             let metrics = callable_complexity(node, &Language::Python, source);
             let predicate_seeds = extract_predicate_seeds(*node, &params, source);
             let returned_callables = python_returned_callable_names(*node, source);
+            let referenced_module_bindings = function_referenced_module_bindings(
+                node,
+                source,
+                &Language::Python,
+                module_bindings,
+            );
             functions.push(FunctionInfo {
                 name,
                 params,
@@ -1878,6 +4373,7 @@ fn visit_python(
                 effects: function_effects(node, source, &Language::Python),
                 invocation_target: None,
                 returned_callables,
+                referenced_module_bindings,
             });
             child_depth = func_depth + 1;
         }
@@ -1906,7 +4402,15 @@ fn visit_python(
 
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
-        visit_python(&child, source, functions, classes, imports, child_depth);
+        visit_python(
+            &child,
+            source,
+            module_bindings,
+            functions,
+            classes,
+            imports,
+            child_depth,
+        );
     }
 }
 
@@ -1932,6 +4436,7 @@ fn extract_python_params(func: &tree_sitter::Node, source: &[u8]) -> Vec<ParamIn
                     params.push(ParamInfo {
                         name: name.to_string(),
                         type_annotation: None,
+                        inferred_type: None,
                         default_value: None,
                         keyword_only,
                         optional: false,
@@ -1957,6 +4462,7 @@ fn extract_python_params(func: &tree_sitter::Node, source: &[u8]) -> Vec<ParamIn
                     params.push(ParamInfo {
                         name: name.to_string(),
                         type_annotation: type_ann,
+                        inferred_type: None,
                         default_value: None,
                         keyword_only,
                         optional: variadic.is_some(),
@@ -1978,6 +4484,7 @@ fn extract_python_params(func: &tree_sitter::Node, source: &[u8]) -> Vec<ParamIn
                 params.push(ParamInfo {
                     name: name.to_string(),
                     type_annotation: None,
+                    inferred_type: None,
                     default_value: value,
                     keyword_only,
                     optional: true,
@@ -1998,6 +4505,7 @@ fn extract_python_params(func: &tree_sitter::Node, source: &[u8]) -> Vec<ParamIn
                 params.push(ParamInfo {
                     name: name.to_string(),
                     type_annotation: type_ann,
+                    inferred_type: None,
                     default_value: value,
                     keyword_only,
                     optional: true,
@@ -2013,6 +4521,7 @@ fn extract_python_params(func: &tree_sitter::Node, source: &[u8]) -> Vec<ParamIn
                         .named_child(0)
                         .and_then(|node| node.child_by_field_name("type"))
                         .map(|node| text(&node, source).to_string()),
+                    inferred_type: None,
                     default_value: None,
                     keyword_only: is_keyword,
                     optional: true,
@@ -2114,9 +4623,11 @@ fn extract_python_bases(class: &tree_sitter::Node, source: &[u8]) -> Vec<String>
 
 // ── TypeScript ──────────────────────────────────────────────────────────────
 
+#[allow(clippy::too_many_arguments)]
 fn visit_typescript(
     node: &tree_sitter::Node,
     source: &[u8],
+    module_bindings: &ModuleBindingsContext,
     functions: &mut Vec<FunctionInfo>,
     classes: &mut Vec<ClassInfo>,
     aliases: &mut Vec<TypeAliasInfo>,
@@ -2139,6 +4650,12 @@ fn visit_typescript(
             let predicate_seeds = extract_predicate_seeds(*node, &params, source);
             let (type_parameters, type_parameter_constraints) =
                 extract_ts_type_parameters(node, source);
+            let referenced_module_bindings = function_referenced_module_bindings(
+                node,
+                source,
+                &Language::TypeScript,
+                module_bindings,
+            );
             functions.push(FunctionInfo {
                 name,
                 params,
@@ -2159,6 +4676,7 @@ fn visit_typescript(
                 effects: function_effects(node, source, &Language::TypeScript),
                 invocation_target: None,
                 returned_callables,
+                referenced_module_bindings,
             });
             child_depth = func_depth + 1;
         }
@@ -2182,6 +4700,7 @@ fn visit_typescript(
                             visit_typescript(
                                 &child,
                                 source,
+                                module_bindings,
                                 functions,
                                 classes,
                                 aliases,
@@ -2204,6 +4723,12 @@ fn visit_typescript(
             let predicate_seeds = extract_predicate_seeds(*node, &params, source);
             let (type_parameters, type_parameter_constraints) =
                 extract_ts_type_parameters(node, source);
+            let referenced_module_bindings = function_referenced_module_bindings(
+                node,
+                source,
+                &Language::TypeScript,
+                module_bindings,
+            );
             functions.push(FunctionInfo {
                 name,
                 params,
@@ -2224,6 +4749,7 @@ fn visit_typescript(
                 effects: function_effects(node, source, &Language::TypeScript),
                 invocation_target,
                 returned_callables,
+                referenced_module_bindings,
             });
             child_depth = func_depth + 1;
         }
@@ -2244,6 +4770,12 @@ fn visit_typescript(
                     let predicate_seeds = extract_predicate_seeds(value, &params, source);
                     let (type_parameters, type_parameter_constraints) =
                         extract_ts_type_parameters(&value, source);
+                    let referenced_module_bindings = function_referenced_module_bindings(
+                        &value,
+                        source,
+                        &Language::TypeScript,
+                        module_bindings,
+                    );
                     functions.push(FunctionInfo {
                         name,
                         params,
@@ -2264,6 +4796,7 @@ fn visit_typescript(
                         effects: function_effects(&value, source, &Language::TypeScript),
                         invocation_target: None,
                         returned_callables,
+                        referenced_module_bindings,
                     });
                     child_depth = func_depth + 1;
                 } else if value.kind() == "object" && ts_is_exported(node) {
@@ -2273,7 +4806,12 @@ fn visit_typescript(
                         .unwrap_or_default();
                     if !base_name.is_empty() {
                         collect_exported_object_callables(
-                            &base_name, &value, source, functions, func_depth,
+                            &base_name,
+                            &value,
+                            source,
+                            module_bindings,
+                            functions,
+                            func_depth,
                         );
                     }
                 } else if value.kind() == "call_expression" && ts_is_exported(node) {
@@ -2282,7 +4820,13 @@ fn visit_typescript(
                         .map(|n| text(&n, source).to_string())
                         .unwrap_or_default();
                     if !base_name.is_empty() {
-                        collect_exported_container_callables(&base_name, &value, source, functions);
+                        collect_exported_container_callables(
+                            &base_name,
+                            &value,
+                            source,
+                            module_bindings,
+                            functions,
+                        );
                     }
                 }
             }
@@ -2369,6 +4913,7 @@ fn visit_typescript(
         visit_typescript(
             &child,
             source,
+            module_bindings,
             functions,
             classes,
             aliases,
@@ -2811,6 +5356,7 @@ fn collect_exported_object_callables(
     base_name: &str,
     object: &tree_sitter::Node,
     source: &[u8],
+    module_bindings: &ModuleBindingsContext,
     functions: &mut Vec<FunctionInfo>,
     func_depth: usize,
 ) {
@@ -2819,6 +5365,7 @@ fn collect_exported_object_callables(
         base_name,
         object,
         source,
+        module_bindings,
         functions,
         func_depth > 0,
     );
@@ -2828,6 +5375,7 @@ fn collect_exported_container_callables(
     base_name: &str,
     value: &tree_sitter::Node,
     source: &[u8],
+    module_bindings: &ModuleBindingsContext,
     functions: &mut Vec<FunctionInfo>,
 ) {
     let Some(object) = ts_supported_container_return_object(*value, source) else {
@@ -2839,6 +5387,7 @@ fn collect_exported_container_callables(
         &invocation_root,
         &object,
         source,
+        module_bindings,
         functions,
         false,
     );
@@ -2849,6 +5398,7 @@ fn collect_ts_surfaced_object_callables(
     invocation_root: &str,
     object: &tree_sitter::Node,
     source: &[u8],
+    module_bindings: &ModuleBindingsContext,
     functions: &mut Vec<FunctionInfo>,
     is_nested: bool,
 ) {
@@ -2870,6 +5420,7 @@ fn collect_ts_surfaced_object_callables(
                     &child,
                     &child,
                     source,
+                    module_bindings,
                     is_nested,
                 );
             }
@@ -2894,6 +5445,7 @@ fn collect_ts_surfaced_object_callables(
                     &child,
                     &value_node,
                     source,
+                    module_bindings,
                     is_nested,
                 );
             }
@@ -2911,6 +5463,7 @@ fn push_ts_surfaced_callable(
     property_node: &tree_sitter::Node,
     callable_node: &tree_sitter::Node,
     source: &[u8],
+    module_bindings: &ModuleBindingsContext,
     is_nested: bool,
 ) {
     if method_name.is_empty() || method_name.starts_with('#') {
@@ -2924,6 +5477,12 @@ fn push_ts_surfaced_callable(
     let predicate_seeds = extract_predicate_seeds(*callable_node, &params, source);
     let (type_parameters, type_parameter_constraints) =
         extract_ts_type_parameters(callable_node, source);
+    let referenced_module_bindings = function_referenced_module_bindings(
+        callable_node,
+        source,
+        &Language::TypeScript,
+        module_bindings,
+    );
     functions.push(FunctionInfo {
         name: format!("{base_name}.{method_name}"),
         params,
@@ -2944,6 +5503,7 @@ fn push_ts_surfaced_callable(
         effects: function_effects(callable_node, source, &Language::TypeScript),
         invocation_target: Some(format!("{invocation_root}.{method_name}")),
         returned_callables: vec![],
+        referenced_module_bindings,
     });
 }
 
@@ -3678,6 +6238,7 @@ fn extract_ts_params(func: &tree_sitter::Node, source: &[u8]) -> Vec<ParamInfo> 
                 params.push(ParamInfo {
                     name,
                     type_annotation: type_ann,
+                    inferred_type: None,
                     default_value,
                     keyword_only: false,
                     optional,
@@ -3694,6 +6255,7 @@ fn extract_ts_params(func: &tree_sitter::Node, source: &[u8]) -> Vec<ParamInfo> 
                     type_annotation: child
                         .child_by_field_name("type")
                         .map(|n| type_text(&n, source)),
+                    inferred_type: None,
                     default_value: None,
                     keyword_only: false,
                     optional: true,
@@ -4577,6 +7139,16 @@ pub fn filter_changed_functions(
     analysis: &AnalysisResult,
     changed_ranges: &[crate::tools::diff::ChangedRange],
 ) -> Vec<FunctionInfo> {
+    let changed_bindings: HashSet<&str> = analysis
+        .module_bindings
+        .iter()
+        .filter(|binding| {
+            changed_ranges
+                .iter()
+                .any(|r| binding.line <= r.end_line && binding.end_line >= r.start_line)
+        })
+        .map(|binding| binding.name.as_str())
+        .collect();
     analysis
         .functions
         .iter()
@@ -4584,6 +7156,9 @@ pub fn filter_changed_functions(
             changed_ranges
                 .iter()
                 .any(|r| f.line <= r.end_line && f.end_line >= r.start_line)
+                || f.referenced_module_bindings
+                    .iter()
+                    .any(|binding| changed_bindings.contains(binding.as_str()))
         })
         .cloned()
         .collect()

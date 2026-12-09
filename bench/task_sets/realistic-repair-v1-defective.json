@@ -1,0 +1,14 @@
+{
+  "id": "realistic-repair-v1-defective",
+  "title": "Heuristic-free realistic Python & TypeScript defective repair tasks (6 tasks)",
+  "goal": "Primary causal repair cohort from realistic-repair-v1 covering runtime/boundary defects, contract/differential regressions, and authoritative test + mutation sensitivity without known-good precision controls.",
+  "suite_kind": "heuristic_free_library_repair",
+  "task_ids": [
+    "py-realistic-interval-ledger-bug",
+    "ts-realistic-token-bucket-bug",
+    "py-realistic-varint-codec-regression",
+    "ts-realistic-cron-schedule-regression",
+    "py-realistic-retry-backoff-authoritative",
+    "ts-realistic-window-quota-authoritative"
+  ]
+}

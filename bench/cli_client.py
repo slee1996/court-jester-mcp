@@ -54,13 +54,14 @@ class CourtJesterClient:
             temp_dir = Path(temp_dir_str)
             command = self._build_command(name, arguments, temp_dir)
             cwd = self._resolve_cwd(arguments, command)
+            process_timeout = self._resolve_process_timeout(name, arguments)
             try:
                 completed = subprocess.run(
                     command,
                     cwd=cwd,
                     capture_output=True,
                     text=True,
-                    timeout=120.0,
+                    timeout=process_timeout,
                     check=False,
                 )
             except subprocess.TimeoutExpired as exc:
@@ -70,7 +71,7 @@ class CourtJesterClient:
                     "stderr_tail": self._tail_text(exc.stderr or ""),
                 }
                 raise TimeoutError(
-                    f"court-jester {name} timed out after 120.0s"
+                    f"court-jester {name} timed out after {process_timeout:.1f}s"
                 ) from exc
 
         parsed = self._parse_stdout(completed.stdout)
@@ -102,6 +103,12 @@ class CourtJesterClient:
             "harness_args",
             "verify_memory_mb",
             "verify_network",
+            "verify_engine",
+            "verify_max_calls",
+            "verify_seed",
+            "verify_timeout_seconds",
+            "verify_test_quality",
+            "verify_test_runner",
         ):
             if key in arguments:
                 execution_metadata[key] = arguments[key]
@@ -187,13 +194,58 @@ class CourtJesterClient:
             )
             if test_path is not None:
                 command.extend(["--test-file", str(test_path)])
+            test_runner = arguments.get("test_runner") or arguments.get("verify_test_runner")
+            if test_runner:
+                command.extend(["--test-runner", str(test_runner)])
             if arguments.get("tests_only"):
                 command.append("--tests-only")
+            test_quality = (
+                arguments.get("test_quality")
+                if arguments.get("test_quality") is not None
+                else arguments.get("verify_test_quality")
+            )
+            if isinstance(test_quality, bool):
+                if test_quality:
+                    command.append("--test-quality")
+            elif test_quality is not None:
+                command.extend(["--test-quality", str(test_quality)])
+            contract_file = arguments.get("contract_file") or arguments.get("verify_contract_path")
+            if contract_file:
+                command.extend(["--contract-file", str(Path(str(contract_file)).expanduser().resolve())])
+            base_file = arguments.get("base_file") or arguments.get("verify_base_file")
+            if base_file:
+                command.extend(["--base-file", str(Path(str(base_file)).expanduser().resolve())])
+            base_project_dir = arguments.get("base_project_dir") or arguments.get("verify_base_project_dir")
+            if base_project_dir:
+                command.extend(
+                    ["--base-project-dir", str(Path(str(base_project_dir)).expanduser().resolve())]
+                )
+            engine = arguments.get("engine") or arguments.get("verify_engine")
+            if engine:
+                command.extend(["--engine", str(engine)])
+            max_calls = (
+                arguments.get("max_calls")
+                if arguments.get("max_calls") is not None
+                else arguments.get("verify_max_calls")
+            )
+            if max_calls is not None and not isinstance(max_calls, bool):
+                command.extend(["--max-calls", str(max_calls)])
+            seed = (
+                arguments.get("seed")
+                if arguments.get("seed") is not None
+                else arguments.get("verify_seed")
+            )
+            if seed is not None and not isinstance(seed, bool):
+                command.extend(["--seed", str(seed)])
             output_dir = arguments.get("output_dir")
             if output_dir:
                 command.extend(["--output-dir", str(output_dir)])
-            timeout_seconds = arguments.get("verify_timeout_seconds")
-            if timeout_seconds is not None:
+            timeout_seconds = (
+                arguments.get("verify_timeout_seconds")
+                if arguments.get("verify_timeout_seconds") is not None
+                else arguments.get("timeout_seconds")
+            )
+            if timeout_seconds is not None and not isinstance(timeout_seconds, bool):
                 command.extend(["--timeout-seconds", str(timeout_seconds)])
             memory_mb = arguments.get("verify_memory_mb")
             if memory_mb is not None:
@@ -277,6 +329,21 @@ class CourtJesterClient:
         target = temp_dir / filename
         target.write_text(content)
         return target.resolve()
+
+    def _resolve_process_timeout(self, tool: str, arguments: dict[str, Any]) -> float:
+        raw = (
+            arguments.get("verify_timeout_seconds")
+            if tool == "verify" and arguments.get("verify_timeout_seconds") is not None
+            else arguments.get("timeout_seconds")
+        )
+        if raw is not None and not isinstance(raw, bool):
+            try:
+                requested = float(raw)
+                if requested > 0:
+                    return max(120.0, requested + 30.0)
+            except (TypeError, ValueError):
+                pass
+        return 120.0
 
     def _resolve_cwd(self, arguments: dict[str, Any], command: list[str]) -> Path:
         if arguments.get("project_dir"):

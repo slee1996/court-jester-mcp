@@ -2443,3 +2443,193 @@ async fn external_sigxcpu_is_not_reported_as_the_wall_clock_timeout() {
             && diagnostic.kind == court_jester::types::FailureKind::Signal
     }));
 }
+
+#[tokio::test]
+async fn python_memory_limit_enforces_rss_watchdog_without_blocking_virtual_reservations() {
+    // Virtual address-space reservation exceeding memory_mb (like OpenBLAS arenas)
+    // must succeed when physical RSS remains tiny.
+    let virtual_reserve = execute(
+        "import mmap\nm = mmap.mmap(-1, 256 * 1024 * 1024)\nprint('reserved-ok')\nm.close()\n",
+        &Language::Python,
+        sandbox_options(10.0, 64, None, None),
+    )
+    .await;
+    assert_eq!(
+        virtual_reserve.exit_code,
+        Some(0),
+        "virtual reservation should not trip memory limit: {virtual_reserve:?}"
+    );
+    assert_eq!(virtual_reserve.stdout.trim(), "reserved-ok");
+    assert!(!virtual_reserve.memory_error);
+
+    // Actual physical RSS over-allocation must trip the unified RSS watchdog cleanly.
+    let rss_over = execute(
+        "import time\nbuf = bytearray(200_000_000)\nbuf[::4096] = b'\\x01' * ((len(buf) + 4095) // 4096)\ntime.sleep(5)\n",
+        &Language::Python,
+        sandbox_options(5.0, 64, None, None),
+    )
+    .await;
+    assert!(
+        rss_over.memory_error,
+        "expected Python RSS over-allocation to trip memory limit, got: {rss_over:?}"
+    );
+    assert_eq!(
+        rss_over
+            .termination
+            .as_ref()
+            .map(|termination| termination.kind),
+        Some(ProcessTerminationKind::MemoryLimit)
+    );
+    assert!(rss_over.diagnostics.iter().any(|diagnostic| {
+        diagnostic.domain == FailureDomain::Resource
+            && diagnostic.kind == court_jester::types::FailureKind::MemoryLimit
+    }));
+}
+
+#[cfg(unix)]
+#[test]
+fn python_sandbox_discovers_conda_prefix_and_sets_single_threaded_blas_defaults() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    let conda_prefix = root.path().join("conda-env");
+    let venv_prefix = root.path().join("venv-env");
+    let fake_tools = root.path().join("tools");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(conda_prefix.join("bin")).unwrap();
+    std::fs::create_dir_all(venv_prefix.join("bin")).unwrap();
+    std::fs::create_dir_all(&fake_tools).unwrap();
+
+    // Presence of pyproject.toml + uv.lock + uv on PATH ensures CONDA_PREFIX suppresses uv override.
+    std::fs::write(
+        project.join("pyproject.toml"),
+        "[project]\nname = 'conda-demo'\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("uv.lock"), "version = 1\n").unwrap();
+    let fake_uv = fake_tools.join("uv");
+    std::fs::write(
+        &fake_uv,
+        "#!/bin/sh\necho 'uv-should-not-run' >&2\nexit 99\n",
+    )
+    .unwrap();
+    let mut uv_perms = std::fs::metadata(&fake_uv).unwrap().permissions();
+    uv_perms.set_mode(0o755);
+    std::fs::set_permissions(&fake_uv, uv_perms).unwrap();
+
+    let real_python = std::process::Command::new("python3")
+        .args(["-c", "import sys; print(sys.executable)"])
+        .output()
+        .expect("python3 must be available");
+    assert!(real_python.status.success());
+    let real_python = String::from_utf8(real_python.stdout)
+        .unwrap()
+        .trim()
+        .to_string();
+
+    for (prefix, marker) in [(&conda_prefix, "from-conda"), (&venv_prefix, "from-venv")] {
+        let wrapper = prefix.join("bin/python3");
+        std::fs::write(
+            &wrapper,
+            format!("#!/bin/sh\nexport CJ_ACTIVE_ENV={marker}\nexec '{real_python}' \"$@\"\n"),
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&wrapper).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&wrapper, perms).unwrap();
+    }
+
+    let source = project.join("check_env.py");
+    std::fs::write(
+        &source,
+        r#"import json, os
+print(json.dumps({
+    "active_env": os.environ.get("CJ_ACTIVE_ENV"),
+    "OPENBLAS_NUM_THREADS": os.environ.get("OPENBLAS_NUM_THREADS"),
+    "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
+    "MKL_NUM_THREADS": os.environ.get("MKL_NUM_THREADS"),
+    "NUMEXPR_NUM_THREADS": os.environ.get("NUMEXPR_NUM_THREADS"),
+    "VECLIB_MAXIMUM_THREADS": os.environ.get("VECLIB_MAXIMUM_THREADS"),
+}))
+"#,
+    )
+    .unwrap();
+
+    let base_path = std::env::var("PATH").unwrap_or_default();
+    let path_with_uv = format!("{}:{base_path}", fake_tools.display());
+
+    // 1. CONDA_PREFIX alone resolves conda's python3, blocks uv override, and sets BLAS defaults to 1.
+    let conda_out = std::process::Command::new(env!("CARGO_BIN_EXE_court-jester"))
+        .args(["execute", "--file"])
+        .arg(&source)
+        .args(["--language", "python", "--project-dir"])
+        .arg(&project)
+        .env("PATH", &path_with_uv)
+        .env("CONDA_PREFIX", &conda_prefix)
+        .env_remove("VIRTUAL_ENV")
+        .env_remove("OPENBLAS_NUM_THREADS")
+        .env_remove("OMP_NUM_THREADS")
+        .env_remove("MKL_NUM_THREADS")
+        .env_remove("NUMEXPR_NUM_THREADS")
+        .env_remove("VECLIB_MAXIMUM_THREADS")
+        .output()
+        .unwrap();
+    assert!(
+        conda_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&conda_out.stderr)
+    );
+    let conda_exec: serde_json::Value = serde_json::from_slice(&conda_out.stdout).unwrap();
+    assert_eq!(conda_exec["exit_code"], 0, "{conda_exec}");
+    let conda_env: serde_json::Value =
+        serde_json::from_str(conda_exec["stdout"].as_str().unwrap().trim()).unwrap();
+    assert_eq!(
+        conda_env,
+        serde_json::json!({
+            "active_env": "from-conda",
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "NUMEXPR_NUM_THREADS": "1",
+            "VECLIB_MAXIMUM_THREADS": "1",
+        })
+    );
+
+    // 2. VIRTUAL_ENV takes precedence over CONDA_PREFIX, and explicit host BLAS overrides are preserved.
+    let both_out = std::process::Command::new(env!("CARGO_BIN_EXE_court-jester"))
+        .args(["execute", "--file"])
+        .arg(&source)
+        .args(["--language", "python", "--project-dir"])
+        .arg(&project)
+        .env("PATH", &path_with_uv)
+        .env("CONDA_PREFIX", &conda_prefix)
+        .env("VIRTUAL_ENV", &venv_prefix)
+        .env("OPENBLAS_NUM_THREADS", "4")
+        .env_remove("OMP_NUM_THREADS")
+        .env_remove("MKL_NUM_THREADS")
+        .env_remove("NUMEXPR_NUM_THREADS")
+        .env_remove("VECLIB_MAXIMUM_THREADS")
+        .output()
+        .unwrap();
+    assert!(
+        both_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&both_out.stderr)
+    );
+    let both_exec: serde_json::Value = serde_json::from_slice(&both_out.stdout).unwrap();
+    assert_eq!(both_exec["exit_code"], 0, "{both_exec}");
+    let both_env: serde_json::Value =
+        serde_json::from_str(both_exec["stdout"].as_str().unwrap().trim()).unwrap();
+    assert_eq!(
+        both_env,
+        serde_json::json!({
+            "active_env": "from-venv",
+            "OPENBLAS_NUM_THREADS": "4",
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "NUMEXPR_NUM_THREADS": "1",
+            "VECLIB_MAXIMUM_THREADS": "1",
+        })
+    );
+}

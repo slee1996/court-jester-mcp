@@ -1,0 +1,10 @@
+{
+  "id": "realistic-repair-v1-controls",
+  "title": "Heuristic-free realistic Python & TypeScript known-good precision controls (2 tasks)",
+  "goal": "Clean known-good control cohort from realistic-repair-v1 measuring false-positive freedom and live-agent precision stability without diluting defective repair-lift denominators.",
+  "suite_kind": "heuristic_free_library_repair",
+  "task_ids": [
+    "py-realistic-lru-cache-known-good",
+    "ts-realistic-cidr-matcher-known-good"
+  ]
+}

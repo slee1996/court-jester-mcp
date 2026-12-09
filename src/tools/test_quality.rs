@@ -1580,6 +1580,7 @@ mod tests {
             effects: Vec::new(),
             invocation_target: None,
             returned_callables: Vec::new(),
+            referenced_module_bindings: Vec::new(),
         }
     }
 

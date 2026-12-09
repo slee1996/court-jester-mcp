@@ -8,6 +8,13 @@
   "verify_paths": [
     "codec.py"
   ],
+  "verify_contract_path": "contract.json",
+  "verify_base_file": "reference/codec.py",
+  "verify_base_project_dir": "reference",
+  "verify_engine": "deterministic",
+  "verify_max_calls": 128,
+  "verify_seed": 1,
+  "verify_timeout_seconds": 30,
   "public_check_commands": [
     [
       "python3",
