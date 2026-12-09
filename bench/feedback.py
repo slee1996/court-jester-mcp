@@ -175,6 +175,83 @@ def format_verify_feedback(
     return "\n".join(lines)
 
 
+def format_test_quality_feedback(
+    items: list[dict[str, Any]],
+    *,
+    workspace: Path | None = None,
+    max_mutants_per_file: int = 6,
+) -> str:
+    """Format concise mutant-hardening feedback when tests pass but mutants survive."""
+    lines = [
+        "court-jester test-quality mutation check found behavior-changing mutants in changed functions that survived your tests.",
+        "For each surviving mutant, verify whether the implementation misses an edge case or negative behavior and strengthen your tests to reject the mutated behavior.",
+    ]
+    found_any = False
+    for item in items:
+        response = item.get("response")
+        if not isinstance(response, dict):
+            continue
+        stages = response.get("stages")
+        if not isinstance(stages, list):
+            continue
+        test_quality_stage = next(
+            (
+                stage
+                for stage in stages
+                if isinstance(stage, dict) and stage.get("name") == "test_quality"
+            ),
+            None,
+        )
+        if not isinstance(test_quality_stage, dict):
+            continue
+        detail = (
+            test_quality_stage.get("detail")
+            if isinstance(test_quality_stage.get("detail"), dict)
+            else {}
+        )
+        mutants = detail.get("mutants")
+        if not isinstance(mutants, list):
+            continue
+        survived = [
+            m
+            for m in mutants
+            if isinstance(m, dict) and str(m.get("outcome") or "").lower() == "survived"
+        ]
+        if not survived:
+            continue
+        found_any = True
+        path = item.get("path")
+        normalized_path = (
+            normalize_feedback_path(path, workspace)
+            if isinstance(path, str) and path
+            else "<unknown>"
+        )
+        test_path = item.get("test_file")
+        if isinstance(test_path, str) and test_path:
+            normalized_test = normalize_feedback_path(test_path, workspace)
+            lines.append(f"- File: {normalized_path} (test: {normalized_test})")
+        else:
+            lines.append(f"- File: {normalized_path}")
+        for entry in survived[:max_mutants_per_file]:
+            mutation = (
+                entry.get("mutation") if isinstance(entry.get("mutation"), dict) else {}
+            )
+            func = str(mutation.get("function") or "<unknown>")
+            line_no = mutation.get("line")
+            operator = str(mutation.get("operator") or "mutation")
+            original = _truncate_feedback(str(mutation.get("original") or ""), 80)
+            replacement = _truncate_feedback(str(mutation.get("replacement") or ""), 80)
+            witness = _truncate_feedback(str(mutation.get("witness") or ""), 160)
+            loc = f"{func} (line {line_no}, {operator})" if line_no else f"{func} ({operator})"
+            summary = f"  Survived mutant in {loc}: `{original}` -> `{replacement}`"
+            if witness:
+                summary += f"; exercise {witness}"
+            lines.append(summary)
+    if not found_any:
+        lines.append("- No surviving mutant details were available.")
+    return "\n".join(lines)
+
+
 def collect_promoted_verify_repros(language: str, items: list[dict[str, Any]]) -> list[str]:
     repros: list[str] = []
     seen: set[str] = set()
@@ -330,10 +407,20 @@ def _truncate_feedback(text: str, limit: int = 240) -> str:
     return cleaned[: max(0, limit - 3)].rstrip() + "..."
 
 
-def _format_contract_value(value: Any, limit: int = 240) -> str:
+def _format_contract_value(
+    value: Any,
+    limit: int = 240,
+    *,
+    prefix_returned: bool = False,
+) -> str:
+    if isinstance(value, str):
+        return _truncate_feedback(value, limit)
     if isinstance(value, dict):
         if "value" in value and len(value) == 1:
-            return _truncate_feedback(json.dumps(value["value"], ensure_ascii=False), limit)
+            rendered = json.dumps(value["value"], ensure_ascii=False)
+            if prefix_returned:
+                rendered = f"returned {rendered}"
+            return _truncate_feedback(rendered, limit)
         err = value.get("error")
         if isinstance(err, dict):
             err_type = str(err.get("type") or "Error").strip()
@@ -350,8 +437,9 @@ def _summarize_contract_failure(detail: dict[str, Any]) -> list[str]:
         args_text = _truncate_feedback(json.dumps(failure.get("args", []), ensure_ascii=False), 240)
         meta_parts: list[str] = []
         oracle = failure.get("oracle")
-        if isinstance(oracle, str) and oracle.strip():
-            meta_parts.append(f"oracle={oracle.strip()}")
+        oracle_name = oracle.strip() if isinstance(oracle, str) and oracle.strip() else ""
+        if oracle_name:
+            meta_parts.append(f"oracle={oracle_name}")
         admission = failure.get("admission")
         if isinstance(admission, str) and admission.strip():
             meta_parts.append(f"admission={admission.strip()}")
@@ -359,7 +447,10 @@ def _summarize_contract_failure(detail: dict[str, Any]) -> list[str]:
         lines.append(f"Contract failure: {callable_path} args={args_text}{meta_suffix}")
         if "expected" in failure or "actual" in failure:
             expected_text = _format_contract_value(failure.get("expected"))
-            actual_text = _format_contract_value(failure.get("actual"))
+            actual_text = _format_contract_value(
+                failure.get("actual"),
+                prefix_returned=(oracle_name == "must_raise"),
+            )
             lines.append(f"Expected: {expected_text} | Actual: {actual_text}")
         reason = failure.get("reason")
         if isinstance(reason, str) and reason.strip():

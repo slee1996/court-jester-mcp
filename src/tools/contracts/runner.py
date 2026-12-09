@@ -21,6 +21,7 @@ try:
     import marshal
     import platform
     import random
+    import re
 finally:
     sys.path[:] = _ORIGINAL_PATH
 
@@ -80,6 +81,57 @@ def encode(value):
 
 def equal(left, right):
     return type(left) is type(right) and (all(equal(a, b) for a, b in zip(left, right)) and len(left) == len(right) if isinstance(left, (list, tuple)) else (left.keys() == right.keys() and all(equal(left[k], right[k]) for k in left) if isinstance(left, dict) else left == right))
+
+
+def validate_must_raise_spec(spec):
+    if not isinstance(spec, dict):
+        raise Unsupported("must_raise specification must be an object")
+    types = spec.get("exception_types")
+    if not isinstance(types, list) or not types or any(type(name) is not str or not name.strip() for name in types):
+        raise Unsupported("must_raise requires a non-empty list of non-empty exception_types strings")
+    pattern = spec.get("match")
+    if pattern is not None:
+        if type(pattern) is not str:
+            raise Unsupported("must_raise match must be a string")
+        try:
+            re.compile(pattern)
+        except re.error as error:
+            raise Unsupported("invalid must_raise match regex: " + str(error))
+
+
+def format_must_raise_expected(spec):
+    types_label = " | ".join(spec["exception_types"])
+    pattern = spec.get("match")
+    if pattern is not None:
+        return f"raises {types_label} matching {pattern!r}"
+    return f"raises {types_label}"
+
+
+def exception_matches_types(error_obj, exception_types):
+    names = set()
+    for cls in type(error_obj).__mro__:
+        if not issubclass(cls, BaseException):
+            continue
+        names.add(cls.__name__)
+        names.add(cls.__qualname__)
+        module = getattr(cls, "__module__", None)
+        if module and module != "builtins":
+            names.add(f"{module}.{cls.__name__}")
+            names.add(f"{module}.{cls.__qualname__}")
+    return any(expected in names for expected in exception_types)
+
+
+def evaluate_must_raise(raised_error, spec):
+    expected_text = format_must_raise_expected(spec)
+    types_label = " | ".join(spec["exception_types"])
+    if raised_error is None:
+        return False, expected_text, f"did not raise expected {types_label}"
+    if not exception_matches_types(raised_error, spec["exception_types"]):
+        return False, expected_text, f"raised {type(raised_error).__qualname__} instead of expected {types_label}"
+    pattern = spec.get("match")
+    if pattern is not None and re.search(pattern, str(raised_error)) is None:
+        return False, expected_text, f"raised {type(raised_error).__qualname__} whose message {str(raised_error)!r} did not match {pattern!r}"
+    return True, expected_text, None
 
 
 def integer_bound(domain, name):
@@ -349,7 +401,7 @@ class Module:
             root = dotted(root, recipe["path"])(*decode(recipe.get("args", [])), **decode(recipe.get("kwargs", {})))
         return dotted(root, path or entry["path"])
 
-    def invoke(self, entry, args, path=None, evidence=None):
+    def invoke(self, entry, args, path=None, evidence=None, allow_unencodable_return=False, raised_out=None):
         with self.activate():
             function = self.bind(entry, path)
             if evidence is not None:
@@ -365,10 +417,18 @@ class Module:
                 raise Unsupported("callable has no inspectable signature")
             try:
                 value = function(*args)
-                return {"value": encode(value)}
+                try:
+                    encoded = encode(value)
+                except Unsupported:
+                    if not allow_unencodable_return:
+                        raise
+                    encoded = "<" + type(value).__qualname__ + ": " + repr(value)[:200] + ">"
+                return {"value": encoded}
             except Unsupported:
                 raise
-            except Exception as error:
+            except (Exception, SystemExit) as error:
+                if raised_out is not None:
+                    raised_out["error"] = error
                 return {"error": {"type": type(error).__qualname__, "message": str(error)}}
 
 
@@ -473,15 +533,35 @@ def run(payload):
             for domain in item["domains"]:
                 validate_domain(domain)
             oracle = item["oracle"]
-            if oracle.get("kind") not in ("examples", "differential", "round_trip", "equals", "predicate"):
+            if oracle.get("kind") not in ("examples", "differential", "round_trip", "equals", "predicate", "must_raise"):
                 raise Unsupported("unsupported explicit oracle kind")
-            allowed_oracle = {"examples": {"kind"}, "differential": {"kind"}, "equals": {"kind", "value"}, "round_trip": {"kind", "inverse", "argument"}, "predicate": {"kind", "path"}}
+            allowed_oracle = {"examples": {"kind"}, "differential": {"kind"}, "equals": {"kind", "value"}, "round_trip": {"kind", "inverse", "argument"}, "predicate": {"kind", "path"}, "must_raise": {"kind", "exception_types", "match"}}
             if set(oracle) - allowed_oracle[oracle["kind"]]:
                 raise Unsupported("unknown oracle constraint")
+            if oracle["kind"] == "must_raise":
+                validate_must_raise_spec(oracle)
             if oracle["kind"] == "differential" and not payload.get("base"):
                 raise Unsupported("differential oracle requires --base-file and --base-project-dir")
             if oracle["kind"] == "examples" and not item.get("examples"):
                 raise Unsupported("example oracle requires reviewed examples")
+            examples_list = item.get("examples", [])
+            if not isinstance(examples_list, list):
+                raise Unsupported("callable examples must be a list")
+            for example in examples_list:
+                if not isinstance(example, dict) or not isinstance(example.get("args"), list):
+                    raise Unsupported("each example must be an object with an args list")
+                if "expected" not in example:
+                    if oracle["kind"] != "must_raise":
+                        raise Unsupported("example requires expected outcome")
+                else:
+                    exp = example["expected"]
+                    if isinstance(exp, dict) and "raises" in exp:
+                        if set(exp) != {"raises"}:
+                            raise Unsupported("unknown keys alongside raises expectation")
+                        raises_spec = exp["raises"]
+                        if not isinstance(raises_spec, dict) or set(raises_spec) - {"exception_types", "match"}:
+                            raise Unsupported("unknown raises expectation constraint")
+                        validate_must_raise_spec(raises_spec)
             result["surfaces"].append({"path": item["path"], "calls": 0, "completed_invocations": 0, "evaluated_oracles": 0, "verdict": "unreached", "firstlineno": None, "defined_in_target": False})
         candidate_root = os.path.dirname(os.path.realpath(__file__)) if payload.get("candidate_root_from_artifact") else os.getcwd()
         target = Module(candidate_root, payload["target"], "candidate", atheris, payload.get("source_override"))
@@ -522,37 +602,54 @@ def run(payload):
             if base:
                 result["phase"] = "reference_load"
                 base.prepare()
+            must_raise_spec = None
+            if example is not None:
+                if "expected" not in example and kind == "must_raise":
+                    must_raise_spec = oracle
+                elif isinstance(example.get("expected"), dict) and "raises" in example["expected"]:
+                    must_raise_spec = example["expected"]["raises"]
+            elif kind == "must_raise":
+                must_raise_spec = oracle
+            raised_box = {}
             result["phase"] = "candidate_binding_and_call"
-            actual = target.invoke(item, decode(admitted_snapshot), evidence=surface)
+            actual = target.invoke(item, decode(admitted_snapshot), evidence=surface, allow_unencodable_return=(must_raise_spec is not None), raised_out=raised_box)
             result["completed_invocations"] += 1
             surface["completed_invocations"] += 1
             result["phase"] = "oracle_evaluation"
-            if example is not None:
-                expected = example["expected"]
-            elif kind == "differential":
-                expected = base.invoke(item, decode(admitted_snapshot))
-            elif kind == "equals":
-                expected = {"value": encode(decode(oracle["value"]))}
-            elif kind == "round_trip":
-                if "error" in actual:
-                    expected = {"value": admitted_snapshot[oracle.get("argument", 0)]}
-                else:
-                    intermediate = decode(actual["value"])
-                    actual = target.invoke(item, [intermediate], oracle["inverse"])
-                    expected = {"value": admitted_snapshot[oracle.get("argument", 0)]}
+            failure_reason = None
+            failure_oracle = kind
+            if must_raise_spec is not None:
+                matches, expected, failure_reason = evaluate_must_raise(raised_box.get("error"), must_raise_spec)
+                failure_oracle = "must_raise"
             else:
-                if "error" in actual:
-                    expected = {"value": True}
+                if example is not None:
+                    expected = example["expected"]
+                elif kind == "differential":
+                    expected = base.invoke(item, decode(admitted_snapshot))
+                elif kind == "equals":
+                    expected = {"value": encode(decode(oracle["value"]))}
+                elif kind == "round_trip":
+                    if "error" in actual:
+                        expected = {"value": admitted_snapshot[oracle.get("argument", 0)]}
+                    else:
+                        intermediate = decode(actual["value"])
+                        actual = target.invoke(item, [intermediate], oracle["inverse"])
+                        expected = {"value": admitted_snapshot[oracle.get("argument", 0)]}
                 else:
-                    actual = target.invoke(item, decode(admitted_snapshot) + [decode(actual["value"])], oracle["path"])
-                    expected = {"value": True}
-            matches = equal(actual, expected)
+                    if "error" in actual:
+                        expected = {"value": True}
+                    else:
+                        actual = target.invoke(item, decode(admitted_snapshot) + [decode(actual["value"])], oracle["path"])
+                        expected = {"value": True}
+                matches = equal(actual, expected)
             result["phase"] = "completed_oracle"
             surface["evaluated_oracles"] += 1
             if not matches or surface["verdict"] != "failed":
                 surface["verdict"] = "checked" if matches else "failed"
             if not matches:
-                failure = {"path": item["path"], "args": admitted_snapshot, "expected": expected, "actual": actual, "oracle": kind, "admission": "in_domain", "confidence": "contract_backed", "minimized": False}
+                failure = {"path": item["path"], "args": admitted_snapshot, "expected": expected, "actual": actual, "oracle": failure_oracle, "admission": "in_domain", "confidence": "contract_backed", "minimized": False}
+                if failure_reason is not None:
+                    failure["reason"] = failure_reason
             return not matches
         def minimize():
             nonlocal failure
@@ -593,7 +690,7 @@ def run(payload):
                     args = [samples(d, rng, n // len(entries)) for d in entries[i]["domains"]]
                     if evaluate(i, args):
                         break
-            elif engine == "hypothesis":
+            elif not failure and engine == "hypothesis":
                 result["engine"]["search_started"] = True
                 from hypothesis import find, settings, Phase, HealthCheck
                 from hypothesis import strategies as st

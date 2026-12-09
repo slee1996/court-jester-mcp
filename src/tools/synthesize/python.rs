@@ -247,6 +247,10 @@ fn should_fuzz_python_helper(
         return true;
     }
 
+    if func.is_method && func.invocation_target.is_some() {
+        return true;
+    }
+
     if has_http_static_file_middleware_contract(func) {
         return true;
     }

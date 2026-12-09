@@ -17,6 +17,22 @@ fn blocker(message: String, kind: FailureKind) -> FailureDiagnostic {
     }
 }
 
+fn contract_failure_diagnostic_message(failure: &serde_json::Value) -> String {
+    if failure["oracle"].as_str() == Some("must_raise") {
+        let path = failure["path"].as_str().unwrap_or("<unknown>");
+        let args = failure
+            .get("args")
+            .map(serde_json::Value::to_string)
+            .unwrap_or_else(|| "[]".into());
+        let expected = failure["expected"].as_str().unwrap_or("expected exception");
+        let reason = failure["reason"]
+            .as_str()
+            .unwrap_or("did not satisfy must_raise contract");
+        return format!("{path} args={args} violated must_raise contract ({expected}): {reason}");
+    }
+    "an admitted input violated the reviewed contract; inspect the contract failure and replay command".into()
+}
+
 pub(super) async fn run_reviewed_contract(
     code: &str,
     language: &Language,
@@ -76,7 +92,7 @@ pub(super) async fn run_reviewed_contract(
             kind: FailureKind::ContractViolation,
             component: DiagnosticComponent::FuzzHarness,
             impact: DiagnosticImpact::Gating,
-            message: "an admitted input violated the reviewed contract; inspect the contract failure and replay command".into(),
+            message: contract_failure_diagnostic_message(&detail["failure"]),
             process: None,
             limits: None,
         }]);

@@ -929,6 +929,34 @@ pub(super) async fn run_harness_in_docker(
             "--tb=short".to_string(),
             artifact,
         ],
+        crate::types::HarnessRuntime::Unittest => {
+            let unittest_arg = container_artifact
+                .strip_prefix(&container_cwd)
+                .ok()
+                .filter(|rel| {
+                    !rel.as_os_str().is_empty()
+                        && !rel.components().any(|component| {
+                            component
+                                .as_os_str()
+                                .to_str()
+                                .is_some_and(|name| name.starts_with('.'))
+                        })
+                })
+                .map(|rel| rel.to_string_lossy().into_owned())
+                .or_else(|| {
+                    container_artifact
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
+                .unwrap_or(artifact);
+            vec![
+                "python3".to_string(),
+                "-m".to_string(),
+                "unittest".to_string(),
+                "-v".to_string(),
+                unittest_arg,
+            ]
+        }
         crate::types::HarnessRuntime::NodeScript => vec![
             "node".to_string(),
             "--no-warnings".to_string(),
@@ -1062,6 +1090,7 @@ pub(super) async fn run_harness_in_docker(
             harness.runtime,
             crate::types::HarnessRuntime::Python
                 | crate::types::HarnessRuntime::Pytest
+                | crate::types::HarnessRuntime::Unittest
                 | crate::types::HarnessRuntime::BunScript
                 | crate::types::HarnessRuntime::BunTest
         )

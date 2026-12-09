@@ -7,8 +7,8 @@ use std::path::Path;
 use court_jester::resolve_execution_context;
 use court_jester::tools::sandbox::{
     build_instrumentation_overlay_for_runtime, detect_typescript_test_framework, execute,
-    execute_harness, python_test_file_uses_pytest, resolve_authoritative_runner,
-    DetectedTestFramework,
+    execute_harness, python_test_file_uses_pytest, python_test_file_uses_unittest,
+    resolve_authoritative_runner, DetectedTestFramework,
 };
 use court_jester::types::{
     ContextRequest, DiagnosticComponent, DiagnosticImpact, FailureDomain, FailureKind,
@@ -1190,5 +1190,422 @@ async fn tsx_node_test_without_tsx_package_fails_closed_with_tool_unavailable() 
         }),
         "expected ToolUnavailable for TSX node:test without tsx package: {:#?}",
         exec.diagnostics
+    );
+}
+
+#[tokio::test]
+async fn python_unittest_runner_routes_pure_testcase_files_and_classifies_outcomes() {
+    let dir = tempfile::tempdir().unwrap();
+    let pkg_dir = dir.path().join("pkg");
+    let tests_dir = dir.path().join("tests");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::create_dir_all(&tests_dir).unwrap();
+    std::fs::write(pkg_dir.join("__init__.py"), "").unwrap();
+    let target = pkg_dir.join("calc.py");
+    let test = tests_dir.join("test_calc.py");
+    std::fs::write(&target, "def divide(a, b):\n    return a / b\n").unwrap();
+    let pass_test_code = concat!(
+        "import unittest\n",
+        "from pkg.calc import divide\n",
+        "\n",
+        "class CalcChecks(unittest.TestCase):\n",
+        "    def test_divide_ok(self):\n",
+        "        self.assertEqual(divide(6, 2), 3.0)\n",
+    );
+    std::fs::write(&test, pass_test_code).unwrap();
+
+    let context = resolve_execution_context(ContextRequest {
+        invocation_dir: dir.path(),
+        explicit_project_dir: Some(dir.path()),
+        target_file: Some(&target),
+        test_file: Some(&test),
+        language: Language::Python,
+        virtual_file_path: None,
+    })
+    .unwrap();
+
+    // 1. Routing checks: pure unittest.TestCase files route to HarnessRuntime::Unittest
+    // under both Auto and RepoNative, without regressing pytest or unittest.mock-only files.
+    for unittest_sample in [
+        pass_test_code,
+        "from unittest import TestCase\nclass TestMath(TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n",
+        "from unittest import IsolatedAsyncioTestCase\nclass AsyncChecks(\n    IsolatedAsyncioTestCase,\n):\n    async def test_ok(self):\n        self.assertTrue(True)\n",
+    ] {
+        assert!(
+            python_test_file_uses_unittest(unittest_sample),
+            "expected unittest detection for:\n{unittest_sample}"
+        );
+        assert!(
+            !python_test_file_uses_pytest(unittest_sample),
+            "expected pure unittest file not to route to pytest:\n{unittest_sample}"
+        );
+        let auto_resolved = resolve_authoritative_runner(
+            Language::Python,
+            TestRunner::Auto,
+            unittest_sample,
+            &context,
+        );
+        assert_eq!(auto_resolved.runtime, HarnessRuntime::Unittest);
+        assert_eq!(auto_resolved.adapter, Some(TestAdapter::Unittest));
+
+        let repo_resolved = resolve_authoritative_runner(
+            Language::Python,
+            TestRunner::RepoNative,
+            unittest_sample,
+            &context,
+        );
+        assert_eq!(repo_resolved.runtime, HarnessRuntime::Unittest);
+        assert_eq!(repo_resolved.adapter, Some(TestAdapter::Unittest));
+    }
+
+    // Files importing pytest, defining top-level def test_*, or only importing unittest.mock
+    // remain on Pytest.
+    for pytest_sample in [
+        "import pytest\nimport unittest\nclass TestMixed(unittest.TestCase):\n    def test_x(self):\n        assert True\n",
+        "import unittest\nclass TestA(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(True)\ndef test_extra():\n    assert True\n",
+        "from unittest.mock import patch\nclass TestMocked:\n    def test_x(self):\n        assert True\n",
+    ] {
+        assert!(!python_test_file_uses_unittest(pytest_sample));
+        assert!(python_test_file_uses_pytest(pytest_sample));
+    }
+
+    // 2. Passing unittest.TestCase file executes real tests and preserves owned-workspace instrumentation.
+    let instrumented = concat!(
+        "def divide(a, b):\n",
+        "    print('__COURT_JESTER_TARGET_ENTERED__:divide:1')\n",
+        "    return a / b\n",
+    );
+    let mut pass_opts = base_options(dir.path().to_str(), test.to_str());
+    pass_opts.instrumentation_target = target.to_str();
+    pass_opts.instrumented_source = Some(instrumented);
+    let pass = execute_harness(
+        &context,
+        HarnessSpec {
+            kind: HarnessKind::AuthoritativeTest,
+            runtime: HarnessRuntime::Unittest,
+            test_adapter: Some(TestAdapter::Unittest),
+            source_mode: SourceMode::Python,
+            artifact: HarnessArtifact::Existing {
+                relative_path: Path::new("tests/test_calc.py").to_path_buf(),
+            },
+            args: Vec::new(),
+            network: NetworkPolicy::Deny,
+        },
+        pass_opts,
+    )
+    .await;
+    assert_eq!(
+        pass.process.exit_code,
+        Some(0),
+        "stderr: {}",
+        pass.process.stderr
+    );
+    assert!(pass.diagnostics.is_empty(), "{:#?}", pass.diagnostics);
+    assert!(
+        pass.process
+            .stdout
+            .contains("__COURT_JESTER_TARGET_ENTERED__:divide:1"),
+        "stdout: {}",
+        pass.process.stdout
+    );
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "def divide(a, b):\n    return a / b\n"
+    );
+
+    // 3. Failing assertion -> TargetCode / AssertionFailure / Gating.
+    let fail_test = tests_dir.join("test_fail.py");
+    std::fs::write(
+        &fail_test,
+        concat!(
+            "import unittest\n",
+            "from pkg.calc import divide\n",
+            "class CalcFail(unittest.TestCase):\n",
+            "    def test_wrong(self):\n",
+            "        self.assertEqual(divide(6, 2), 99)\n",
+        ),
+    )
+    .unwrap();
+    let fail = execute_harness(
+        &context,
+        HarnessSpec {
+            kind: HarnessKind::AuthoritativeTest,
+            runtime: HarnessRuntime::Unittest,
+            test_adapter: Some(TestAdapter::Unittest),
+            source_mode: SourceMode::Python,
+            artifact: HarnessArtifact::Existing {
+                relative_path: Path::new("tests/test_fail.py").to_path_buf(),
+            },
+            args: Vec::new(),
+            network: NetworkPolicy::Deny,
+        },
+        base_options(dir.path().to_str(), fail_test.to_str()),
+    )
+    .await;
+    assert_ne!(fail.process.exit_code, Some(0));
+    assert!(
+        fail.diagnostics.iter().any(|d| {
+            d.domain == FailureDomain::TargetCode
+                && d.kind == FailureKind::AssertionFailure
+                && d.impact == DiagnosticImpact::Gating
+                && d.message.contains("AssertionError")
+        }),
+        "{:#?}",
+        fail.diagnostics
+    );
+
+    // 4. Test-body runtime error -> TargetCode / AssertionFailure / Gating.
+    let err_test = tests_dir.join("test_err.py");
+    std::fs::write(
+        &err_test,
+        concat!(
+            "import unittest\n",
+            "from pkg.calc import divide\n",
+            "class CalcErr(unittest.TestCase):\n",
+            "    def test_zero(self):\n",
+            "        divide(1, 0)\n",
+        ),
+    )
+    .unwrap();
+    let err = execute_harness(
+        &context,
+        HarnessSpec {
+            kind: HarnessKind::AuthoritativeTest,
+            runtime: HarnessRuntime::Unittest,
+            test_adapter: Some(TestAdapter::Unittest),
+            source_mode: SourceMode::Python,
+            artifact: HarnessArtifact::Existing {
+                relative_path: Path::new("tests/test_err.py").to_path_buf(),
+            },
+            args: Vec::new(),
+            network: NetworkPolicy::Deny,
+        },
+        base_options(dir.path().to_str(), err_test.to_str()),
+    )
+    .await;
+    assert_ne!(err.process.exit_code, Some(0));
+    assert!(
+        err.diagnostics.iter().any(|d| {
+            d.domain == FailureDomain::TargetCode
+                && d.kind == FailureKind::AssertionFailure
+                && d.impact == DiagnosticImpact::Gating
+                && d.message.contains("ZeroDivisionError")
+        }),
+        "{:#?}",
+        err.diagnostics
+    );
+
+    // 5. Zero tests -> Environment / HarnessProtocol / Blocking (never silently passes).
+    let zero_test = tests_dir.join("test_zero.py");
+    std::fs::write(
+        &zero_test,
+        "import unittest\nclass EmptyChecks(unittest.TestCase):\n    pass\n",
+    )
+    .unwrap();
+    let zero = execute_harness(
+        &context,
+        HarnessSpec {
+            kind: HarnessKind::AuthoritativeTest,
+            runtime: HarnessRuntime::Unittest,
+            test_adapter: Some(TestAdapter::Unittest),
+            source_mode: SourceMode::Python,
+            artifact: HarnessArtifact::Existing {
+                relative_path: Path::new("tests/test_zero.py").to_path_buf(),
+            },
+            args: Vec::new(),
+            network: NetworkPolicy::Deny,
+        },
+        base_options(dir.path().to_str(), zero_test.to_str()),
+    )
+    .await;
+    assert!(
+        zero.diagnostics.iter().any(|d| {
+            d.domain == FailureDomain::Environment
+                && d.kind == FailureKind::HarnessProtocol
+                && d.impact == DiagnosticImpact::Blocking
+                && d.message.contains("0 tests")
+        }),
+        "{:#?}",
+        zero.diagnostics
+    );
+
+    // 6. Module import error -> Environment / ModuleLoad / Blocking (never AssertionFailure).
+    let import_err_test = tests_dir.join("test_import_err.py");
+    std::fs::write(
+        &import_err_test,
+        "import nonexistent_pkg_for_cj_test_999\nimport unittest\nclass Checks(unittest.TestCase):\n    def test_x(self): pass\n",
+    )
+    .unwrap();
+    let import_err = execute_harness(
+        &context,
+        HarnessSpec {
+            kind: HarnessKind::AuthoritativeTest,
+            runtime: HarnessRuntime::Unittest,
+            test_adapter: Some(TestAdapter::Unittest),
+            source_mode: SourceMode::Python,
+            artifact: HarnessArtifact::Existing {
+                relative_path: Path::new("tests/test_import_err.py").to_path_buf(),
+            },
+            args: Vec::new(),
+            network: NetworkPolicy::Deny,
+        },
+        base_options(dir.path().to_str(), import_err_test.to_str()),
+    )
+    .await;
+    assert!(
+        import_err.diagnostics.iter().any(|d| {
+            d.domain == FailureDomain::Environment
+                && d.kind == FailureKind::ModuleLoad
+                && d.impact == DiagnosticImpact::Blocking
+        }),
+        "{:#?}",
+        import_err.diagnostics
+    );
+    assert!(
+        !import_err
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == FailureKind::AssertionFailure),
+        "{:#?}",
+        import_err.diagnostics
+    );
+}
+
+#[tokio::test]
+async fn python_pytest_preserves_ancestor_conftest_files_and_workspace_root_cwd() {
+    let dir = tempfile::tempdir().unwrap();
+    // Classic Python repo with setup.py (no pyproject.toml), root conftest.py,
+    // tests/conftest.py, and nested tests/unit/test_mod.py.
+    std::fs::write(
+        dir.path().join("setup.py"),
+        "from setuptools import setup\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("conftest.py"), "ROOT_FIXTURE = 'root_ok'\n").unwrap();
+    let pkg_dir = dir.path().join("pkg");
+    let tests_unit_dir = dir.path().join("tests").join("unit");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::create_dir_all(&tests_unit_dir).unwrap();
+    std::fs::write(pkg_dir.join("__init__.py"), "").unwrap();
+    let target = pkg_dir.join("mod.py");
+    std::fs::write(&target, "def label(x):\n    return f'val:{x}'\n").unwrap();
+    std::fs::write(dir.path().join("tests").join("__init__.py"), "").unwrap();
+    std::fs::write(
+        dir.path().join("tests").join("conftest.py"),
+        "TESTS_FIXTURE = 'tests_ok'\n",
+    )
+    .unwrap();
+    let test = tests_unit_dir.join("test_mod.py");
+    std::fs::write(
+        &test,
+        "from pkg.mod import label\ndef test_label():\n    assert label('a') == 'val:a'\n",
+    )
+    .unwrap();
+
+    // Workspace-provided pytest runner verifies cwd has root conftest.py and both
+    // ancestor conftest.py files were preserved inside the owned snapshot.
+    let pytest_pkg = dir.path().join("pytest");
+    std::fs::create_dir_all(&pytest_pkg).unwrap();
+    std::fs::write(pytest_pkg.join("__init__.py"), "").unwrap();
+    std::fs::write(
+        pytest_pkg.join("__main__.py"),
+        r#"import importlib.util, os, sys
+cwd = os.path.realpath(os.getcwd())
+path = os.path.realpath(sys.argv[-1])
+assert os.path.isfile(os.path.join(cwd, "conftest.py")), f"missing root conftest.py in {cwd}"
+assert os.path.isfile(os.path.join(cwd, "tests", "conftest.py")), f"missing tests/conftest.py in {cwd}"
+assert os.path.isfile(os.path.join(cwd, "tests", "__init__.py")), f"missing tests/__init__.py in {cwd}"
+spec = importlib.util.spec_from_file_location("cj_test_mod", path)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.test_label()
+print("1 passed in 0.01s")
+sys.exit(0)
+"#,
+    )
+    .unwrap();
+
+    // Without explicit --project-dir, setup.py anchors workspace_root & target_package_root to repo root.
+    let context = resolve_execution_context(ContextRequest {
+        invocation_dir: dir.path(),
+        explicit_project_dir: None,
+        target_file: Some(&target),
+        test_file: Some(&test),
+        language: Language::Python,
+        virtual_file_path: None,
+    })
+    .unwrap();
+    let canonical_root = std::fs::canonicalize(dir.path()).unwrap();
+    assert_eq!(context.workspace_root, canonical_root);
+    assert_eq!(context.target_package_root, canonical_root);
+
+    let exec = execute_harness(
+        &context,
+        HarnessSpec {
+            kind: HarnessKind::AuthoritativeTest,
+            runtime: HarnessRuntime::Pytest,
+            test_adapter: Some(TestAdapter::Pytest),
+            source_mode: SourceMode::Python,
+            artifact: HarnessArtifact::Existing {
+                relative_path: Path::new("tests/unit/test_mod.py").to_path_buf(),
+            },
+            args: Vec::new(),
+            network: NetworkPolicy::Deny,
+        },
+        base_options(None, test.to_str()),
+    )
+    .await;
+    assert_eq!(
+        exec.process.exit_code,
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        exec.process.stdout,
+        exec.process.stderr
+    );
+    assert!(exec.diagnostics.is_empty(), "{:#?}", exec.diagnostics);
+
+    // Even when target_package_root is a subdirectory (no setup.py/pyproject.toml at repo root),
+    // Pytest launches from workspace_root so root and tests/ conftest.py remain visible.
+    std::fs::remove_file(dir.path().join("setup.py")).unwrap();
+    let no_marker_ctx = resolve_execution_context(ContextRequest {
+        invocation_dir: dir.path(),
+        explicit_project_dir: Some(dir.path()),
+        target_file: Some(&target),
+        test_file: Some(&test),
+        language: Language::Python,
+        virtual_file_path: None,
+    })
+    .unwrap();
+    assert_eq!(
+        no_marker_ctx.target_package_root,
+        canonical_root.join("pkg")
+    );
+    let exec_no_marker = execute_harness(
+        &no_marker_ctx,
+        HarnessSpec {
+            kind: HarnessKind::AuthoritativeTest,
+            runtime: HarnessRuntime::Pytest,
+            test_adapter: Some(TestAdapter::Pytest),
+            source_mode: SourceMode::Python,
+            artifact: HarnessArtifact::Existing {
+                relative_path: Path::new("tests/unit/test_mod.py").to_path_buf(),
+            },
+            args: Vec::new(),
+            network: NetworkPolicy::Deny,
+        },
+        base_options(dir.path().to_str(), test.to_str()),
+    )
+    .await;
+    assert_eq!(
+        exec_no_marker.process.exit_code,
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        exec_no_marker.process.stdout,
+        exec_no_marker.process.stderr
+    );
+    assert!(
+        exec_no_marker.diagnostics.is_empty(),
+        "{:#?}",
+        exec_no_marker.diagnostics
     );
 }

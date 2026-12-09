@@ -24,6 +24,10 @@ pub(super) struct ObservedArg {
 pub(super) struct ObservedCall {
     pub(super) function: String,
     pub(super) args: Vec<ObservedArg>,
+    pub(super) named: BTreeMap<String, ObservedArg>,
+    pub(super) receiver_expr: Option<String>,
+    pub(super) receiver_class: Option<String>,
+    pub(super) receiver_method: Option<String>,
     pub(super) source_label: String,
 }
 pub(super) fn parser_for_source_mode(source_mode: SourceMode) -> Option<Parser> {
@@ -39,6 +43,37 @@ pub(super) fn parser_for_source_mode(source_mode: SourceMode) -> Option<Parser> 
 
 fn node_text(node: &tree_sitter::Node, source: &[u8]) -> String {
     node.utf8_text(source).unwrap_or("").to_string()
+}
+
+fn node_contains_kind(node: &tree_sitter::Node, target_kind: &str) -> bool {
+    if node.kind() == target_kind {
+        return true;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if node_contains_kind(&child, target_kind) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_plain_python_string(node: &tree_sitter::Node) -> bool {
+    match node.kind() {
+        "string" => !node_contains_kind(node, "interpolation"),
+        "concatenated_string" => {
+            let mut cursor = node.walk();
+            let mut any = false;
+            for child in node.named_children(&mut cursor) {
+                any = true;
+                if !is_plain_python_string(&child) {
+                    return false;
+                }
+            }
+            any
+        }
+        _ => false,
+    }
 }
 
 fn primitive_literal_value(
@@ -62,16 +97,23 @@ fn primitive_literal_value(
             _ => None,
         },
         Language::Python => match node.kind() {
-            "integer" => Some(code.parse::<i64>().ok().map(serde_json::Value::from)),
+            "integer" => Some(
+                code.replace('_', "")
+                    .parse::<i64>()
+                    .ok()
+                    .map(serde_json::Value::from),
+            ),
             "float" => Some(
-                code.parse::<f64>()
+                code.replace('_', "")
+                    .parse::<f64>()
                     .ok()
                     .and_then(serde_json::Number::from_f64)
                     .map(serde_json::Value::Number),
             ),
             "true" => Some(Some(serde_json::Value::Bool(true))),
             "false" => Some(Some(serde_json::Value::Bool(false))),
-            "none" | "string" => Some(None),
+            "none" => Some(Some(serde_json::Value::Null)),
+            "string" | "concatenated_string" if is_plain_python_string(node) => Some(None),
             _ => None,
         },
     }
@@ -201,6 +243,10 @@ fn collect_observed_calls_recursive(
                         out.push(ObservedCall {
                             function: name,
                             args,
+                            named: BTreeMap::new(),
+                            receiver_expr: None,
+                            receiver_class: None,
+                            receiver_method: None,
                             source_label: source_label.to_string(),
                         });
                     }
@@ -222,13 +268,1133 @@ fn collect_observed_calls_recursive(
     }
 }
 
+#[derive(Debug, Clone)]
+struct PythonTargetClass {
+    name: String,
+    has_bases: bool,
+    is_dataclass: bool,
+    init_params: Option<Vec<ParamInfo>>,
+    methods: HashMap<String, FunctionInfo>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct PythonClassCatalog {
+    classes: HashMap<String, PythonTargetClass>,
+}
+
+fn build_python_class_catalog(
+    code: &str,
+    all_analysis_functions: &[FunctionInfo],
+    selected_functions: &[FunctionInfo],
+) -> PythonClassCatalog {
+    let mut catalog = PythonClassCatalog::default();
+    let Some(mut parser) = parser_for_source_mode(SourceMode::Python) else {
+        return catalog;
+    };
+    let Some(tree) = parser.parse(code, None) else {
+        return catalog;
+    };
+    let source = code.as_bytes();
+    let root = tree.root_node();
+    let mut root_cursor = root.walk();
+    for child in root.named_children(&mut root_cursor) {
+        let mut is_dataclass = false;
+        let class_node = if child.kind() == "decorated_definition" {
+            let mut dec_cursor = child.walk();
+            for dec_child in child.named_children(&mut dec_cursor) {
+                if dec_child.kind() == "decorator" {
+                    let text = node_text(&dec_child, source);
+                    if text.contains("dataclass") {
+                        is_dataclass = true;
+                    }
+                }
+            }
+            let Some(inner) = child.child_by_field_name("definition") else {
+                continue;
+            };
+            if inner.kind() != "class_definition" {
+                continue;
+            }
+            inner
+        } else if child.kind() == "class_definition" {
+            child
+        } else {
+            continue;
+        };
+
+        let Some(name_node) = class_node.child_by_field_name("name") else {
+            continue;
+        };
+        let class_name = node_text(&name_node, source);
+        if class_name.is_empty() || class_name.starts_with('_') {
+            continue;
+        }
+        let has_bases = class_node
+            .child_by_field_name("superclasses")
+            .is_some_and(|bases| bases.named_child_count() > 0);
+        let Some(body) = class_node.child_by_field_name("body") else {
+            continue;
+        };
+
+        let mut init_params: Option<Vec<ParamInfo>> = None;
+        let mut methods: HashMap<String, FunctionInfo> = HashMap::new();
+        let mut body_cursor = body.walk();
+        for member in body.named_children(&mut body_cursor) {
+            let mut is_property = false;
+            let fn_node = if member.kind() == "decorated_definition" {
+                let mut dec_cursor = member.walk();
+                for dec_child in member.named_children(&mut dec_cursor) {
+                    if dec_child.kind() == "decorator" {
+                        let dec_text = node_text(&dec_child, source);
+                        let trimmed = dec_text.trim();
+                        if trimmed == "@property"
+                            || trimmed.ends_with(".setter")
+                            || trimmed.ends_with(".deleter")
+                            || trimmed == "@cached_property"
+                            || trimmed.ends_with(".cached_property")
+                        {
+                            is_property = true;
+                        }
+                    }
+                }
+                let Some(inner) = member.child_by_field_name("definition") else {
+                    continue;
+                };
+                if inner.kind() != "function_definition" {
+                    continue;
+                }
+                inner
+            } else if member.kind() == "function_definition" {
+                member
+            } else {
+                continue;
+            };
+            if is_property {
+                continue;
+            }
+            let Some(fn_name_node) = fn_node.child_by_field_name("name") else {
+                continue;
+            };
+            let method_name = node_text(&fn_name_node, source);
+            let method_line = fn_node.start_position().row + 1;
+            if method_name == "__init__" {
+                if let Some(init_fn) = all_analysis_functions
+                    .iter()
+                    .find(|f| f.is_method && f.name == "__init__" && f.line == method_line)
+                {
+                    init_params = Some(init_fn.params.clone());
+                }
+                continue;
+            }
+            if method_name.starts_with('_') {
+                continue;
+            }
+            if let Some(selected_fn) = selected_functions.iter().find(|f| {
+                f.is_method
+                    && f.invocation_target.is_none()
+                    && f.name == method_name
+                    && f.line == method_line
+            }) {
+                methods.insert(method_name, selected_fn.clone());
+            }
+        }
+
+        if !methods.is_empty() {
+            catalog.classes.insert(
+                class_name.clone(),
+                PythonTargetClass {
+                    name: class_name,
+                    has_bases,
+                    is_dataclass,
+                    init_params,
+                    methods,
+                },
+            );
+        }
+    }
+    catalog
+}
+
+#[derive(Debug, Clone)]
+struct PythonCtorBinding {
+    class_name: String,
+    recipe: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct PythonScopeFrame {
+    literals: HashMap<String, Option<ObservedArg>>,
+    ctors: HashMap<String, Option<PythonCtorBinding>>,
+}
+
+#[derive(Debug, Clone)]
+struct PythonScopeStack {
+    frames: Vec<PythonScopeFrame>,
+}
+
+impl PythonScopeStack {
+    fn new() -> Self {
+        Self {
+            frames: vec![PythonScopeFrame::default()],
+        }
+    }
+
+    fn push(&mut self) {
+        self.frames.push(PythonScopeFrame::default());
+    }
+
+    fn pop(&mut self) {
+        if self.frames.len() > 1 {
+            self.frames.pop();
+        }
+    }
+
+    fn bind_literal(&mut self, name: String, value: ObservedArg) {
+        if let Some(frame) = self.frames.last_mut() {
+            frame.literals.insert(name.clone(), Some(value));
+            frame.ctors.insert(name, None);
+        }
+    }
+
+    fn bind_ctor(&mut self, name: String, ctor: PythonCtorBinding) {
+        if let Some(frame) = self.frames.last_mut() {
+            frame.ctors.insert(name.clone(), Some(ctor));
+            frame.literals.insert(name, None);
+        }
+    }
+
+    fn invalidate(&mut self, name: &str) {
+        if let Some(frame) = self.frames.last_mut() {
+            frame.literals.insert(name.to_string(), None);
+            frame.ctors.insert(name.to_string(), None);
+        }
+    }
+
+    fn lookup_literal(&self, name: &str) -> Option<ObservedArg> {
+        for frame in self.frames.iter().rev() {
+            if let Some(entry) = frame.literals.get(name) {
+                return entry.clone();
+            }
+        }
+        None
+    }
+
+    fn lookup_ctor(&self, name: &str) -> Option<PythonCtorBinding> {
+        for frame in self.frames.iter().rev() {
+            if let Some(entry) = frame.ctors.get(name) {
+                return entry.clone();
+            }
+        }
+        None
+    }
+
+    fn is_bound_locally(&self, name: &str) -> bool {
+        self.frames
+            .iter()
+            .rev()
+            .any(|frame| frame.literals.contains_key(name) || frame.ctors.contains_key(name))
+    }
+}
+
+fn resolve_python_arg(
+    node: &tree_sitter::Node,
+    scopes: &PythonScopeStack,
+    source: &[u8],
+) -> Option<ObservedArg> {
+    if node.kind() == "parenthesized_expression" && node.named_child_count() == 1 {
+        let inner = node.named_child(0)?;
+        return resolve_python_arg(&inner, scopes, source);
+    }
+    if node.kind() == "identifier" {
+        let name = node_text(node, source);
+        return scopes.lookup_literal(&name);
+    }
+    if let Some(literal_value) = primitive_literal_value(node, &Language::Python, source) {
+        return Some(ObservedArg {
+            code: node_text(node, source),
+            literal_value,
+        });
+    }
+    match node.kind() {
+        "unary_operator" => {
+            let text = node_text(node, source);
+            let op = text.trim().chars().next()?;
+            if !matches!(op, '-' | '+') || node.named_child_count() != 1 {
+                return None;
+            }
+            let inner_node = node.named_child(0)?;
+            let inner = resolve_python_arg(&inner_node, scopes, source)?;
+            let literal_value = match (&inner.literal_value, op) {
+                (Some(serde_json::Value::Number(num)), '-') => num
+                    .as_i64()
+                    .and_then(|v| v.checked_neg())
+                    .map(serde_json::Value::from)
+                    .or_else(|| {
+                        num.as_f64()
+                            .and_then(|v| serde_json::Number::from_f64(-v))
+                            .map(serde_json::Value::Number)
+                    }),
+                (Some(serde_json::Value::Number(_)), '+') => inner.literal_value.clone(),
+                _ => None,
+            };
+            Some(ObservedArg {
+                code: format!("{op}{}", inner.code),
+                literal_value,
+            })
+        }
+        "list" | "tuple" | "set" => {
+            let mut resolved = Vec::new();
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if matches!(child.kind(), "list_splat" | "dictionary_splat") {
+                    return None;
+                }
+                resolved.push(resolve_python_arg(&child, scopes, source)?);
+            }
+            let joined = resolved
+                .iter()
+                .map(|arg| arg.code.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let code = match node.kind() {
+                "list" => format!("[{joined}]"),
+                "set" => {
+                    if resolved.is_empty() {
+                        "set()".to_string()
+                    } else {
+                        format!("{{{joined}}}")
+                    }
+                }
+                "tuple" => {
+                    if resolved.len() == 1 {
+                        format!("({joined},)")
+                    } else {
+                        format!("({joined})")
+                    }
+                }
+                _ => unreachable!(),
+            };
+            Some(ObservedArg {
+                code,
+                literal_value: None,
+            })
+        }
+        "dictionary" => {
+            let mut pairs = Vec::new();
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if matches!(child.kind(), "list_splat" | "dictionary_splat") {
+                    return None;
+                }
+                if child.kind() != "pair" {
+                    return None;
+                }
+                let key_node = child.child_by_field_name("key")?;
+                let value_node = child
+                    .child_by_field_name("value")
+                    .or_else(|| child.named_child(child.named_child_count().saturating_sub(1)))?;
+                let key = resolve_python_arg(&key_node, scopes, source)?;
+                let value = resolve_python_arg(&value_node, scopes, source)?;
+                pairs.push(format!("{}: {}", key.code, value.code));
+            }
+            Some(ObservedArg {
+                code: format!("{{{}}}", pairs.join(", ")),
+                literal_value: None,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn python_default_literal_arg(default_expr: &str) -> Option<ObservedArg> {
+    let trimmed = default_expr.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut parser = parser_for_source_mode(SourceMode::Python)?;
+    let tree = parser.parse(trimmed, None)?;
+    let root = tree.root_node();
+    if root.has_error() || root.named_child_count() != 1 {
+        return None;
+    }
+    let stmt = root.named_child(0)?;
+    let expr = if stmt.kind() == "expression_statement" {
+        stmt.named_child(0)?
+    } else {
+        stmt
+    };
+    let empty_scopes = PythonScopeStack::new();
+    resolve_python_arg(&expr, &empty_scopes, trimmed.as_bytes())
+}
+
+type RawPythonArgs = (Vec<ObservedArg>, Vec<(String, ObservedArg)>);
+
+fn extract_python_raw_args(
+    arguments_node: tree_sitter::Node,
+    scopes: &PythonScopeStack,
+    source: &[u8],
+) -> Option<RawPythonArgs> {
+    let mut positional = Vec::new();
+    let mut keywords = Vec::new();
+    let mut seen_kw = HashSet::new();
+    let mut cursor = arguments_node.walk();
+    for child in arguments_node.named_children(&mut cursor) {
+        match child.kind() {
+            "list_splat" | "dictionary_splat" => return None,
+            "keyword_argument" => {
+                let name_node = child.child_by_field_name("name")?;
+                if name_node.kind() != "identifier" {
+                    return None;
+                }
+                let name = node_text(&name_node, source);
+                if !seen_kw.insert(name.clone()) {
+                    return None;
+                }
+                let value_node = child.child_by_field_name("value")?;
+                let value = resolve_python_arg(&value_node, scopes, source)?;
+                keywords.push((name, value));
+            }
+            _ => {
+                if !keywords.is_empty() {
+                    return None;
+                }
+                positional.push(resolve_python_arg(&child, scopes, source)?);
+            }
+        }
+    }
+    Some((positional, keywords))
+}
+
+fn bind_python_call_args(
+    arguments_node: tree_sitter::Node,
+    params: &[ParamInfo],
+    scopes: &PythonScopeStack,
+    source: &[u8],
+) -> Option<(Vec<ObservedArg>, BTreeMap<String, ObservedArg>)> {
+    let (raw_pos, raw_kw) = extract_python_raw_args(arguments_node, scopes, source)?;
+    let pos_params: Vec<&ParamInfo> = params
+        .iter()
+        .filter(|param| !param.is_variadic() && !param.keyword_only)
+        .collect();
+    let kwonly_params: Vec<&ParamInfo> = params
+        .iter()
+        .filter(|param| !param.is_variadic() && param.keyword_only)
+        .collect();
+    let has_varargs = params.iter().any(ParamInfo::is_positional_variadic);
+    let has_varkwargs = params.iter().any(ParamInfo::is_keyword_variadic);
+
+    if raw_pos.len() > pos_params.len() && !has_varargs {
+        return None;
+    }
+
+    let mut bound_pos: Vec<Option<ObservedArg>> = vec![None; pos_params.len()];
+    let mut extra_varargs: Vec<ObservedArg> = Vec::new();
+    for (idx, arg) in raw_pos.into_iter().enumerate() {
+        if idx < bound_pos.len() {
+            bound_pos[idx] = Some(arg);
+        } else {
+            extra_varargs.push(arg);
+        }
+    }
+
+    let mut bound_named: BTreeMap<String, ObservedArg> = BTreeMap::new();
+    for (kw_name, kw_val) in raw_kw {
+        if let Some(pos_idx) = pos_params.iter().position(|param| param.name == kw_name) {
+            if bound_pos[pos_idx].is_some() {
+                return None;
+            }
+            bound_pos[pos_idx] = Some(kw_val);
+        } else if kwonly_params.iter().any(|param| param.name == kw_name) || has_varkwargs {
+            bound_named.insert(kw_name, kw_val);
+        } else {
+            return None;
+        }
+    }
+
+    for (idx, param) in pos_params.iter().enumerate() {
+        if !param.optional && bound_pos[idx].is_none() {
+            return None;
+        }
+    }
+    for param in &kwonly_params {
+        if !param.optional && !bound_named.contains_key(&param.name) {
+            return None;
+        }
+    }
+
+    let mut final_pos = Vec::new();
+    let mut final_named = bound_named;
+    if let Some(last_bound) = bound_pos.iter().rposition(Option::is_some) {
+        let mut hit_non_literal_gap = false;
+        for idx in 0..=last_bound {
+            if hit_non_literal_gap {
+                if let Some(arg) = bound_pos[idx].take() {
+                    final_named.insert(pos_params[idx].name.clone(), arg);
+                }
+                continue;
+            }
+            if let Some(arg) = bound_pos[idx].take() {
+                final_pos.push(arg);
+            } else if let Some(default_arg) = pos_params[idx]
+                .default_value
+                .as_deref()
+                .and_then(python_default_literal_arg)
+            {
+                final_pos.push(default_arg);
+            } else {
+                hit_non_literal_gap = true;
+            }
+        }
+        if !hit_non_literal_gap {
+            final_pos.extend(extra_varargs);
+        } else if !extra_varargs.is_empty() {
+            return None;
+        }
+    } else {
+        final_pos.extend(extra_varargs);
+    }
+
+    Some((final_pos, final_named))
+}
+
+fn try_resolve_python_ctor(
+    call_node: tree_sitter::Node,
+    catalog: &PythonClassCatalog,
+    scopes: &PythonScopeStack,
+    source: &[u8],
+) -> Option<PythonCtorBinding> {
+    if call_node.kind() != "call" {
+        return None;
+    }
+    let callee = call_node.child_by_field_name("function")?;
+    let arguments = call_node.child_by_field_name("arguments")?;
+    let class_name = match callee.kind() {
+        "identifier" => {
+            let name = node_text(&callee, source);
+            if scopes.is_bound_locally(&name) {
+                return None;
+            }
+            name
+        }
+        "attribute" => {
+            let obj = callee.child_by_field_name("object")?;
+            let attr = callee.child_by_field_name("attribute")?;
+            if obj.kind() != "identifier" || attr.kind() != "identifier" {
+                return None;
+            }
+            let obj_name = node_text(&obj, source);
+            if scopes.is_bound_locally(&obj_name) {
+                return None;
+            }
+            node_text(&attr, source)
+        }
+        _ => return None,
+    };
+    let target_class = catalog.classes.get(&class_name)?;
+    let (raw_pos, raw_kw) = extract_python_raw_args(arguments, scopes, source)?;
+    if let Some(init_params) = &target_class.init_params {
+        bind_python_call_args(arguments, init_params, scopes, source)?;
+    } else if !target_class.has_bases
+        && !target_class.is_dataclass
+        && (!raw_pos.is_empty() || !raw_kw.is_empty())
+    {
+        return None;
+    }
+    let mut rendered_args: Vec<String> = raw_pos.into_iter().map(|arg| arg.code).collect();
+    for (kw_name, kw_val) in raw_kw {
+        rendered_args.push(format!("{kw_name}={}", kw_val.code));
+    }
+    Some(PythonCtorBinding {
+        class_name: target_class.name.clone(),
+        recipe: format!("{}({})", target_class.name, rendered_args.join(", ")),
+    })
+}
+
+fn root_identifier_name(mut node: tree_sitter::Node, source: &[u8]) -> Option<String> {
+    loop {
+        match node.kind() {
+            "identifier" => return Some(node_text(&node, source)),
+            "subscript" => {
+                node = node.child_by_field_name("value")?;
+            }
+            "attribute" => {
+                node = node.child_by_field_name("object")?;
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn collect_pattern_identifiers(node: tree_sitter::Node, source: &[u8], out: &mut HashSet<String>) {
+    match node.kind() {
+        "identifier" => {
+            out.insert(node_text(&node, source));
+        }
+        "default_parameter" | "typed_parameter" | "typed_default_parameter" => {
+            if let Some(name) = node.child_by_field_name("name") {
+                collect_pattern_identifiers(name, source, out);
+            } else if let Some(first) = node.named_child(0) {
+                if first.kind() == "identifier" {
+                    out.insert(node_text(&first, source));
+                }
+            }
+        }
+        "subscript" | "attribute" => {
+            if let Some(root) = root_identifier_name(node, source) {
+                out.insert(root);
+            }
+        }
+        "as_pattern" => {
+            if let Some(alias) = node.child_by_field_name("alias") {
+                collect_pattern_identifiers(alias, source, out);
+            }
+        }
+        _ => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                collect_pattern_identifiers(child, source, out);
+            }
+        }
+    }
+}
+
+fn is_python_mutating_method(method: &str) -> bool {
+    matches!(
+        method,
+        "append"
+            | "extend"
+            | "insert"
+            | "pop"
+            | "popitem"
+            | "remove"
+            | "clear"
+            | "update"
+            | "setdefault"
+            | "sort"
+            | "reverse"
+            | "add"
+            | "discard"
+    )
+}
+
+fn collect_modified_vars_in_subtree(
+    node: tree_sitter::Node,
+    source: &[u8],
+    out: &mut HashSet<String>,
+) {
+    if matches!(node.kind(), "function_definition" | "class_definition") {
+        if let Some(name) = node.child_by_field_name("name") {
+            out.insert(node_text(&name, source));
+        }
+        return;
+    }
+    match node.kind() {
+        "assignment" | "augmented_assignment" => {
+            if let Some(left) = node.child_by_field_name("left") {
+                collect_pattern_identifiers(left, source, out);
+            }
+        }
+        "delete_statement" => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                collect_pattern_identifiers(child, source, out);
+            }
+        }
+        "for_statement" => {
+            if let Some(left) = node.child_by_field_name("left") {
+                collect_pattern_identifiers(left, source, out);
+            }
+        }
+        "call" => {
+            if let Some(callee) = node.child_by_field_name("function") {
+                if callee.kind() == "attribute" {
+                    if let (Some(obj), Some(attr)) = (
+                        callee.child_by_field_name("object"),
+                        callee.child_by_field_name("attribute"),
+                    ) {
+                        if is_python_mutating_method(&node_text(&attr, source)) {
+                            if let Some(root) = root_identifier_name(obj, source) {
+                                out.insert(root);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        collect_modified_vars_in_subtree(child, source, out);
+    }
+}
+
+fn with_statement_expects_raises(with_node: tree_sitter::Node, source: &[u8]) -> bool {
+    fn contains_raises_call(node: tree_sitter::Node, source: &[u8]) -> bool {
+        if node.kind() == "call" {
+            if let Some(callee) = node.child_by_field_name("function") {
+                if let Some(name) = callee_function_name(callee, &Language::Python, source) {
+                    if name.to_ascii_lowercase().contains("raises") {
+                        return true;
+                    }
+                }
+            }
+        }
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            if contains_raises_call(child, source) {
+                return true;
+            }
+        }
+        false
+    }
+    let mut cursor = with_node.walk();
+    for child in with_node.named_children(&mut cursor) {
+        if child.kind() == "with_clause" && contains_raises_call(child, source) {
+            return true;
+        }
+    }
+    false
+}
+
+fn inspect_python_call_expression(
+    node: tree_sitter::Node,
+    source: &[u8],
+    top_level_functions: &HashMap<String, &FunctionInfo>,
+    catalog: &PythonClassCatalog,
+    scopes: &mut PythonScopeStack,
+    source_label: &str,
+    out: &mut Vec<ObservedCall>,
+) {
+    if let (Some(callee), Some(arguments)) = (
+        node.child_by_field_name("function"),
+        node.child_by_field_name("arguments"),
+    ) {
+        // 1. Direct constructor receiver call: Obj(...).method(...)
+        if callee.kind() == "attribute" {
+            if let (Some(obj), Some(attr)) = (
+                callee.child_by_field_name("object"),
+                callee.child_by_field_name("attribute"),
+            ) {
+                if attr.kind() == "identifier" {
+                    let method_name = node_text(&attr, source);
+                    if obj.kind() == "call" {
+                        if let Some(ctor) = try_resolve_python_ctor(obj, catalog, scopes, source) {
+                            if let Some(method_info) = catalog
+                                .classes
+                                .get(&ctor.class_name)
+                                .and_then(|cls| cls.methods.get(&method_name))
+                            {
+                                if let Some((args, named)) = bind_python_call_args(
+                                    arguments,
+                                    &method_info.params,
+                                    scopes,
+                                    source,
+                                ) {
+                                    out.push(ObservedCall {
+                                        function: format!("{}.{method_name}", ctor.class_name),
+                                        args,
+                                        named,
+                                        receiver_expr: Some(ctor.recipe),
+                                        receiver_class: Some(ctor.class_name),
+                                        receiver_method: Some(method_name),
+                                        source_label: source_label.to_string(),
+                                    });
+                                    return;
+                                }
+                            }
+                        }
+                    } else if obj.kind() == "identifier" {
+                        let var_name = node_text(&obj, source);
+                        if let Some(ctor) = scopes.lookup_ctor(&var_name) {
+                            if let Some(method_info) = catalog
+                                .classes
+                                .get(&ctor.class_name)
+                                .and_then(|cls| cls.methods.get(&method_name))
+                            {
+                                if let Some((args, named)) = bind_python_call_args(
+                                    arguments,
+                                    &method_info.params,
+                                    scopes,
+                                    source,
+                                ) {
+                                    out.push(ObservedCall {
+                                        function: format!("{}.{method_name}", ctor.class_name),
+                                        args,
+                                        named,
+                                        receiver_expr: Some(ctor.recipe),
+                                        receiver_class: Some(ctor.class_name),
+                                        receiver_method: Some(method_name),
+                                        source_label: source_label.to_string(),
+                                    });
+                                    return;
+                                }
+                            }
+                        }
+                        if is_python_mutating_method(&method_name) {
+                            scopes.invalidate(&var_name);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Top-level function call: fn(...) or mod.fn(...)
+        let is_local_ctor_receiver = callee.kind() == "attribute"
+            && callee
+                .child_by_field_name("object")
+                .filter(|obj| obj.kind() == "identifier")
+                .is_some_and(|obj| scopes.lookup_ctor(&node_text(&obj, source)).is_some());
+        if !is_local_ctor_receiver {
+            if let Some(name) = callee_function_name(callee, &Language::Python, source) {
+                if let Some(func) = top_level_functions.get(&name) {
+                    if let Some((args, named)) =
+                        bind_python_call_args(arguments, &func.params, scopes, source)
+                    {
+                        out.push(ObservedCall {
+                            function: name,
+                            args,
+                            named,
+                            receiver_expr: None,
+                            receiver_class: None,
+                            receiver_method: None,
+                            source_label: source_label.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn collect_python_observed_calls_node(
+    node: tree_sitter::Node,
+    source: &[u8],
+    top_level_functions: &HashMap<String, &FunctionInfo>,
+    catalog: &PythonClassCatalog,
+    scopes: &mut PythonScopeStack,
+    source_label: &str,
+    out: &mut Vec<ObservedCall>,
+) {
+    match node.kind() {
+        "function_definition" => {
+            scopes.push();
+            if let Some(params) = node.child_by_field_name("parameters") {
+                let mut param_names = HashSet::new();
+                collect_pattern_identifiers(params, source, &mut param_names);
+                for name in param_names {
+                    scopes.invalidate(&name);
+                }
+            }
+            if let Some(body) = node.child_by_field_name("body") {
+                collect_python_observed_calls_node(
+                    body,
+                    source,
+                    top_level_functions,
+                    catalog,
+                    scopes,
+                    source_label,
+                    out,
+                );
+            }
+            scopes.pop();
+            return;
+        }
+        "class_definition" => {
+            scopes.push();
+            if let Some(body) = node.child_by_field_name("body") {
+                collect_python_observed_calls_node(
+                    body,
+                    source,
+                    top_level_functions,
+                    catalog,
+                    scopes,
+                    source_label,
+                    out,
+                );
+            }
+            scopes.pop();
+            return;
+        }
+        "with_statement" => {
+            if with_statement_expects_raises(node, source) {
+                return;
+            }
+            let mut modified = HashSet::new();
+            collect_modified_vars_in_subtree(node, source, &mut modified);
+            scopes.push();
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if child.kind() == "with_clause" {
+                    let mut aliases = HashSet::new();
+                    let mut clause_cursor = child.walk();
+                    for item in child.named_children(&mut clause_cursor) {
+                        if let Some(val) = item.child_by_field_name("value") {
+                            if val.kind() == "as_pattern" {
+                                collect_pattern_identifiers(val, source, &mut aliases);
+                            }
+                        }
+                    }
+                    for alias in aliases {
+                        scopes.invalidate(&alias);
+                    }
+                } else {
+                    collect_python_observed_calls_node(
+                        child,
+                        source,
+                        top_level_functions,
+                        catalog,
+                        scopes,
+                        source_label,
+                        out,
+                    );
+                }
+            }
+            scopes.pop();
+            for name in modified {
+                scopes.invalidate(&name);
+            }
+            return;
+        }
+        "if_statement" | "while_statement" | "try_statement" => {
+            let mut modified = HashSet::new();
+            collect_modified_vars_in_subtree(node, source, &mut modified);
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                scopes.push();
+                collect_python_observed_calls_node(
+                    child,
+                    source,
+                    top_level_functions,
+                    catalog,
+                    scopes,
+                    source_label,
+                    out,
+                );
+                scopes.pop();
+            }
+            for name in modified {
+                scopes.invalidate(&name);
+            }
+            return;
+        }
+        "for_statement" => {
+            let mut modified = HashSet::new();
+            collect_modified_vars_in_subtree(node, source, &mut modified);
+            if let Some(right) = node.child_by_field_name("right") {
+                collect_python_observed_calls_node(
+                    right,
+                    source,
+                    top_level_functions,
+                    catalog,
+                    scopes,
+                    source_label,
+                    out,
+                );
+            }
+            scopes.push();
+            if let Some(left) = node.child_by_field_name("left") {
+                let mut loop_vars = HashSet::new();
+                collect_pattern_identifiers(left, source, &mut loop_vars);
+                for name in loop_vars {
+                    scopes.invalidate(&name);
+                }
+            }
+            for name in &modified {
+                scopes.invalidate(name);
+            }
+            if let Some(body) = node.child_by_field_name("body") {
+                collect_python_observed_calls_node(
+                    body,
+                    source,
+                    top_level_functions,
+                    catalog,
+                    scopes,
+                    source_label,
+                    out,
+                );
+            }
+            if let Some(alt) = node.child_by_field_name("alternative") {
+                collect_python_observed_calls_node(
+                    alt,
+                    source,
+                    top_level_functions,
+                    catalog,
+                    scopes,
+                    source_label,
+                    out,
+                );
+            }
+            scopes.pop();
+            for name in modified {
+                scopes.invalidate(&name);
+            }
+            return;
+        }
+        "except_clause" => {
+            scopes.push();
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if child.kind() == "as_pattern" {
+                    let mut aliases = HashSet::new();
+                    collect_pattern_identifiers(child, source, &mut aliases);
+                    for alias in aliases {
+                        scopes.invalidate(&alias);
+                    }
+                } else {
+                    collect_python_observed_calls_node(
+                        child,
+                        source,
+                        top_level_functions,
+                        catalog,
+                        scopes,
+                        source_label,
+                        out,
+                    );
+                }
+            }
+            scopes.pop();
+            return;
+        }
+        "assignment" => {
+            let left = node.child_by_field_name("left");
+            let right = node.child_by_field_name("right");
+            if let Some(rhs) = right {
+                collect_python_observed_calls_node(
+                    rhs,
+                    source,
+                    top_level_functions,
+                    catalog,
+                    scopes,
+                    source_label,
+                    out,
+                );
+            }
+            if let (Some(lhs), Some(rhs)) = (left, right) {
+                if lhs.kind() == "identifier" {
+                    let name = node_text(&lhs, source);
+                    if let Some(arg) = resolve_python_arg(&rhs, scopes, source) {
+                        scopes.bind_literal(name, arg);
+                    } else if let Some(ctor) = try_resolve_python_ctor(rhs, catalog, scopes, source)
+                    {
+                        scopes.bind_ctor(name, ctor);
+                    } else {
+                        scopes.invalidate(&name);
+                    }
+                } else {
+                    let mut targets = HashSet::new();
+                    collect_pattern_identifiers(lhs, source, &mut targets);
+                    for target in targets {
+                        scopes.invalidate(&target);
+                    }
+                }
+            }
+            return;
+        }
+        "augmented_assignment" => {
+            if let Some(rhs) = node.child_by_field_name("right") {
+                collect_python_observed_calls_node(
+                    rhs,
+                    source,
+                    top_level_functions,
+                    catalog,
+                    scopes,
+                    source_label,
+                    out,
+                );
+            }
+            if let Some(lhs) = node.child_by_field_name("left") {
+                let mut targets = HashSet::new();
+                collect_pattern_identifiers(lhs, source, &mut targets);
+                for target in targets {
+                    scopes.invalidate(&target);
+                }
+            }
+            return;
+        }
+        "delete_statement" => {
+            let mut targets = HashSet::new();
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                collect_pattern_identifiers(child, source, &mut targets);
+            }
+            for target in targets {
+                scopes.invalidate(&target);
+            }
+            return;
+        }
+        "call" => {
+            inspect_python_call_expression(
+                node,
+                source,
+                top_level_functions,
+                catalog,
+                scopes,
+                source_label,
+                out,
+            );
+        }
+        _ => {}
+    }
+
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        collect_python_observed_calls_node(
+            child,
+            source,
+            top_level_functions,
+            catalog,
+            scopes,
+            source_label,
+            out,
+        );
+    }
+}
+
+fn collect_python_observed_calls(
+    code: &str,
+    functions: &[FunctionInfo],
+    catalog: &PythonClassCatalog,
+    source_label: &str,
+) -> Vec<ObservedCall> {
+    let Some(mut parser) = parser_for_source_mode(SourceMode::Python) else {
+        return Vec::new();
+    };
+    let Some(tree) = parser.parse(code, None) else {
+        return Vec::new();
+    };
+    let mut top_level_functions: HashMap<String, &FunctionInfo> = HashMap::new();
+    for func in functions {
+        if !func.is_method || func.invocation_target.is_some() {
+            top_level_functions.entry(func.name.clone()).or_insert(func);
+        }
+    }
+    let mut scopes = PythonScopeStack::new();
+    let mut observed = Vec::new();
+    collect_python_observed_calls_node(
+        tree.root_node(),
+        code.as_bytes(),
+        &top_level_functions,
+        catalog,
+        &mut scopes,
+        source_label,
+        &mut observed,
+    );
+    observed
+}
+
 fn collect_observed_calls(
     code: &str,
     language: &Language,
     source_mode: SourceMode,
+    functions: &[FunctionInfo],
+    python_catalog: &PythonClassCatalog,
     function_names: &HashSet<String>,
     source_label: &str,
 ) -> Vec<ObservedCall> {
+    if matches!(language, Language::Python) {
+        return collect_python_observed_calls(code, functions, python_catalog, source_label);
+    }
     let Some(mut parser) = parser_for_source_mode(source_mode) else {
         return Vec::new();
     };
@@ -271,6 +1437,8 @@ pub(super) fn discover_seed_files(source_file: &str, language: &Language) -> Vec
                 candidates.push(dir.join(&name));
                 candidates.push(dir.join("tests").join(&name));
                 candidates.push(parent.join("tests").join(&name));
+                candidates.push(parent.join("test").join(&name));
+                candidates.push(parent.join("tests").join("unit").join(&name));
             }
         }
     }
@@ -1355,6 +2523,7 @@ pub(super) fn collect_seed_observations(
     language: &Language,
     source_mode: SourceMode,
     functions: &[FunctionInfo],
+    python_catalog: &PythonClassCatalog,
     source_file: Option<&str>,
     project_dir: Option<&str>,
     explicit_test_code: Option<&str>,
@@ -1369,6 +2538,8 @@ pub(super) fn collect_seed_observations(
         code,
         language,
         source_mode,
+        functions,
+        python_catalog,
         &function_names,
         primary_label,
     ));
@@ -1378,6 +2549,8 @@ pub(super) fn collect_seed_observations(
             test_code,
             language,
             source_mode_for_seed_file(language, explicit_test_file),
+            functions,
+            python_catalog,
             &function_names,
             explicit_test_file.unwrap_or("<explicit-test>"),
         ));
@@ -1389,6 +2562,8 @@ pub(super) fn collect_seed_observations(
                         &test_code,
                         language,
                         source_mode_for_seed_file(language, path.to_str()),
+                        functions,
+                        python_catalog,
                         &function_names,
                         &path.to_string_lossy(),
                     ));
@@ -1405,6 +2580,8 @@ pub(super) fn collect_seed_observations(
                         &context_code,
                         language,
                         source_mode_for_seed_file(language, path.to_str()),
+                        functions,
+                        python_catalog,
                         &function_names,
                         &path.to_string_lossy(),
                     ));
@@ -1531,11 +2708,18 @@ pub(super) fn build_seeded_verification_plan(
         }
     }
 
+    let python_catalog = if matches!(language, Language::Python) {
+        build_python_class_catalog(code, &analysis.functions, &functions_to_fuzz)
+    } else {
+        PythonClassCatalog::default()
+    };
+
     let observed_calls = collect_seed_observations(
         code,
         language,
         verification_context.candidate.target_source.mode,
         &functions_to_fuzz,
+        &python_catalog,
         candidate_source_file,
         Some(candidate_project_dir),
         effective_test_code,
@@ -1550,6 +2734,41 @@ pub(super) fn build_seeded_verification_plan(
     })
     .collect::<Vec<_>>();
 
+    // Synthesize receiver-bound surfaces for literal-argument Python constructor
+    // receivers observed in call sites (e.g. `Obj(1, "a").method(2)`).
+    let mut chosen_receiver_recipes: HashMap<String, String> = HashMap::new();
+    for observed in &observed_calls {
+        let (Some(recipe), Some(class_name), Some(method_name)) = (
+            observed.receiver_expr.as_deref(),
+            observed.receiver_class.as_deref(),
+            observed.receiver_method.as_deref(),
+        ) else {
+            continue;
+        };
+        if chosen_receiver_recipes.contains_key(&observed.function)
+            || functions_to_fuzz
+                .iter()
+                .any(|existing| existing.name == observed.function)
+        {
+            continue;
+        }
+        let Some(base_method) = python_catalog
+            .classes
+            .get(class_name)
+            .and_then(|cls| cls.methods.get(method_name))
+        else {
+            continue;
+        };
+        let mut bound = base_method.clone();
+        bound.name = observed.function.clone();
+        bound.is_method = true;
+        bound.is_nested = false;
+        bound.is_exported = false;
+        bound.invocation_target = Some(format!("{recipe}.{method_name}"));
+        chosen_receiver_recipes.insert(observed.function.clone(), recipe.to_string());
+        functions_to_fuzz.push(bound);
+    }
+
     let mut seed_sources = seed_sources(&observed_calls);
     for row in &fixture_rows {
         if !seed_sources.contains(&row.source_file) {
@@ -1557,18 +2776,27 @@ pub(super) fn build_seeded_verification_plan(
         }
     }
 
-    let surface_ids: HashMap<&str, String> = functions_to_fuzz
-        .iter()
-        .map(|function| {
-            (
+    let mut surface_ids: HashMap<&str, String> = HashMap::new();
+    for function in &functions_to_fuzz {
+        let invocable = !function.is_method || function.invocation_target.is_some();
+        if invocable || !surface_ids.contains_key(function.name.as_str()) {
+            surface_ids.insert(
                 function.name.as_str(),
                 format!("{}:{}", function.name, function.line),
-            )
-        })
-        .collect();
+            );
+        }
+    }
     let caller_examples = observed_calls
         .iter()
         .filter_map(|observed| {
+            if let Some(recipe) = observed.receiver_expr.as_deref() {
+                if chosen_receiver_recipes
+                    .get(&observed.function)
+                    .is_some_and(|chosen| chosen != recipe)
+                {
+                    return None;
+                }
+            }
             let target_surface_id = surface_ids.get(observed.function.as_str())?.clone();
             Some(CallerExample {
                 caller: observed.source_label.clone(),
@@ -1584,7 +2812,19 @@ pub(super) fn build_seeded_verification_plan(
                             json_value: argument.literal_value.clone(),
                         })
                         .collect(),
-                    named: BTreeMap::new(),
+                    named: observed
+                        .named
+                        .iter()
+                        .map(|(name, argument)| {
+                            (
+                                name.clone(),
+                                DomainLiteral {
+                                    expression: argument.code.clone(),
+                                    json_value: argument.literal_value.clone(),
+                                },
+                            )
+                        })
+                        .collect(),
                 },
                 evidence: CallerEvidence::StaticSyntax,
             })

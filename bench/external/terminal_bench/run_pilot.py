@@ -100,6 +100,8 @@ def _build_agent_kwargs(
     verify_timeout_sec: float,
     max_verify_files: int,
     allow_musl_fallback: bool,
+    test_quality_mutants: int = 0,
+    repair_on_survived_mutants: bool = False,
 ) -> list[tuple[str, str]]:
     pairs = [
         ("policy", policy),
@@ -114,6 +116,10 @@ def _build_agent_kwargs(
         ("max_verify_files", str(int(max_verify_files))),
         ("allow_musl_fallback", "True" if allow_musl_fallback else "False"),
     ]
+    if int(test_quality_mutants) > 0:
+        pairs.append(("test_quality_mutants", str(int(test_quality_mutants))))
+    if repair_on_survived_mutants:
+        pairs.append(("repair_on_survived_mutants", "True"))
     for key, val in pairs:
         if "=" in key or "=" in val:
             raise ValueError(
@@ -324,6 +330,8 @@ def build_pilot_plan(args: argparse.Namespace) -> dict[str, Any]:
                 verify_timeout_sec=args.verify_timeout_sec,
                 max_verify_files=args.max_verify_files,
                 allow_musl_fallback=args.allow_musl_fallback,
+                test_quality_mutants=args.test_quality_mutants,
+                repair_on_survived_mutants=args.repair_on_survived_mutants,
             )
             argv = build_tb_command(
                 tb_bin=tb_bin,
@@ -519,6 +527,18 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_false",
         default=True,
         help="Disable static musl court-jester fallback if published glibc binary fails --version",
+    )
+    parser.add_argument(
+        "--test-quality-mutants",
+        type=int,
+        default=0,
+        help="Opt-in bounded mutant count passed as --test-quality <N> when a workspace test file is discovered (0 = off)",
+    )
+    parser.add_argument(
+        "--repair-on-survived-mutants",
+        action="store_true",
+        default=False,
+        help="Opt-in: trigger a targeted test/code hardening pass when tests pass yet behavior-sensitive mutants survive",
     )
     parser.add_argument(
         "--no-rebuild",

@@ -267,6 +267,7 @@ pub enum HarnessKind {
 pub enum HarnessRuntime {
     Python,
     Pytest,
+    Unittest,
     NodeScript,
     TsxScript,
     BunScript,
@@ -282,6 +283,7 @@ pub enum HarnessRuntime {
 #[serde(rename_all = "snake_case")]
 pub enum TestAdapter {
     Pytest,
+    Unittest,
     NodeTap,
     BunJunit,
     VitestJson,

@@ -24,20 +24,31 @@
       ]
     },
     "constructor": {"type": "object", "required": ["path"], "properties": {"path": {"$ref": "#/$defs/path"}, "args": {"type": "array"}, "kwargs": {"type": "object"}}, "additionalProperties": false},
+    "must_raise_spec": {
+      "type": "object",
+      "required": ["exception_types"],
+      "properties": {
+        "exception_types": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "match": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
     "expected": {"oneOf": [
       {"type": "object", "required": ["value"], "properties": {"value": {}}, "additionalProperties": false},
-      {"type": "object", "required": ["error"], "properties": {"error": {"type": "object", "required": ["type", "message"], "properties": {"type": {"type": "string"}, "message": {"type": "string"}}, "additionalProperties": false}}, "additionalProperties": false}
+      {"type": "object", "required": ["error"], "properties": {"error": {"type": "object", "required": ["type", "message"], "properties": {"type": {"type": "string"}, "message": {"type": "string"}}, "additionalProperties": false}}, "additionalProperties": false},
+      {"type": "object", "required": ["raises"], "properties": {"raises": {"$ref": "#/$defs/must_raise_spec"}}, "additionalProperties": false}
     ]},
     "oracle": {"oneOf": [
       {"type": "object", "required": ["kind"], "properties": {"kind": {"enum": ["examples", "differential"]}}, "additionalProperties": false},
       {"type": "object", "required": ["kind", "value"], "properties": {"kind": {"const": "equals"}, "value": {}}, "additionalProperties": false},
       {"type": "object", "required": ["kind", "inverse"], "properties": {"kind": {"const": "round_trip"}, "inverse": {"$ref": "#/$defs/path"}, "argument": {"type": "integer", "minimum": 0}}, "additionalProperties": false},
-      {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"const": "predicate"}, "path": {"$ref": "#/$defs/path"}}, "additionalProperties": false}
+      {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"const": "predicate"}, "path": {"$ref": "#/$defs/path"}}, "additionalProperties": false},
+      {"type": "object", "required": ["kind", "exception_types"], "properties": {"kind": {"const": "must_raise"}, "exception_types": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "match": {"type": "string"}}, "additionalProperties": false}
     ]},
     "callable": {"type": "object", "required": ["path", "domains", "oracle"], "properties": {
       "path": {"$ref": "#/$defs/path"}, "constructor": {"$ref": "#/$defs/constructor"},
       "domains": {"type": "array", "items": {"$ref": "#/$defs/domain"}}, "oracle": {"$ref": "#/$defs/oracle"},
-      "examples": {"type": "array", "items": {"type": "object", "required": ["args", "expected"], "properties": {"args": {"type": "array"}, "expected": {"$ref": "#/$defs/expected"}}, "additionalProperties": false}},
+      "examples": {"type": "array", "items": {"type": "object", "required": ["args"], "properties": {"args": {"type": "array"}, "expected": {"$ref": "#/$defs/expected"}}, "additionalProperties": false}},
       "parameters": {"type": "array", "items": {"type": "string"}}, "review_notes": {"type": "array", "items": {"type": "string"}},
       "constructor_context": {"type": "object", "required": ["class_path", "source_expression"], "properties": {"class_path": {"type": "string"}, "source_expression": {"type": "string"}}, "additionalProperties": false}
     }, "additionalProperties": false}

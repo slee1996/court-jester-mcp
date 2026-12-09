@@ -36,9 +36,9 @@ pub use ownership::{copy_owned_source_tree, write_owned_file, OwnedWorkspace};
 pub(crate) use process::run_command_with_limits;
 pub use test_runners::{
     context_declares_jest, context_declares_vitest, detect_repo_typescript_runner,
-    detect_typescript_test_framework, python_test_file_uses_pytest, resolve_authoritative_runner,
-    test_output_line, typescript_code_requires_bun_runtime, DetectedTestFramework,
-    ResolvedAuthoritativeRunner,
+    detect_typescript_test_framework, python_test_file_uses_pytest, python_test_file_uses_unittest,
+    resolve_authoritative_runner, test_output_line, typescript_code_requires_bun_runtime,
+    DetectedTestFramework, ResolvedAuthoritativeRunner,
 };
 
 #[cfg(all(test, target_os = "macos"))]
@@ -437,7 +437,88 @@ fn uv_python_runtime(
 }
 
 fn is_python_runtime(runtime: HarnessRuntime) -> bool {
-    matches!(runtime, HarnessRuntime::Python | HarnessRuntime::Pytest)
+    matches!(
+        runtime,
+        HarnessRuntime::Python | HarnessRuntime::Pytest | HarnessRuntime::Unittest
+    )
+}
+
+fn pytest_launch_cwd(
+    host_artifact: &std::path::Path,
+    default_cwd: &std::path::Path,
+    workspace_root: &std::path::Path,
+) -> std::path::PathBuf {
+    let canonical_workspace =
+        std::fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
+    let canonical_cwd =
+        std::fs::canonicalize(default_cwd).unwrap_or_else(|_| default_cwd.to_path_buf());
+    let canonical_artifact =
+        std::fs::canonicalize(host_artifact).unwrap_or_else(|_| host_artifact.to_path_buf());
+    if !canonical_artifact.starts_with(&canonical_cwd) {
+        return canonical_workspace;
+    }
+    if let Some(parent) = canonical_artifact.parent() {
+        for ancestor in parent.ancestors() {
+            if !ancestor.starts_with(&canonical_workspace) {
+                break;
+            }
+            if !ancestor.starts_with(&canonical_cwd)
+                && [
+                    "conftest.py",
+                    "pytest.ini",
+                    "pyproject.toml",
+                    "setup.cfg",
+                    "tox.ini",
+                ]
+                .iter()
+                .any(|marker| ancestor.join(marker).is_file())
+            {
+                return canonical_workspace;
+            }
+            if ancestor == canonical_workspace {
+                break;
+            }
+        }
+    }
+    default_cwd.to_path_buf()
+}
+
+fn unittest_launch_target(
+    host_artifact: &std::path::Path,
+    workspace_root: &std::path::Path,
+) -> (std::path::PathBuf, std::ffi::OsString) {
+    let canonical_workspace =
+        std::fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
+    let canonical_artifact =
+        std::fs::canonicalize(host_artifact).unwrap_or_else(|_| host_artifact.to_path_buf());
+    let candidate_base = if canonical_workspace.join("__init__.py").is_file() {
+        canonical_workspace
+            .parent()
+            .unwrap_or(&canonical_workspace)
+            .to_path_buf()
+    } else {
+        canonical_workspace.clone()
+    };
+    if let Ok(relative) = canonical_artifact.strip_prefix(&candidate_base) {
+        let has_hidden_component = relative.components().any(|component| {
+            component
+                .as_os_str()
+                .to_str()
+                .is_some_and(|name| name.starts_with('.'))
+        });
+        if !relative.as_os_str().is_empty() && !has_hidden_component {
+            return (candidate_base, relative.as_os_str().to_os_string());
+        }
+    }
+    let fallback_cwd = canonical_artifact
+        .parent()
+        .unwrap_or(&canonical_workspace)
+        .to_path_buf();
+    let fallback_arg = canonical_artifact
+        .file_name()
+        .map(std::ffi::OsStr::to_os_string)
+        .unwrap_or_else(|| canonical_artifact.into_os_string());
+    (fallback_cwd, fallback_arg)
 }
 
 fn format_command_summary(
@@ -838,7 +919,7 @@ async fn execute_owned_harness(
         }
     };
     let executable_name = match harness.runtime {
-        HarnessRuntime::Python | HarnessRuntime::Pytest => "python3",
+        HarnessRuntime::Python | HarnessRuntime::Pytest | HarnessRuntime::Unittest => "python3",
         HarnessRuntime::NodeScript | HarnessRuntime::NodeTest | HarnessRuntime::TsxScript => {
             if harness.runtime == HarnessRuntime::TsxScript {
                 "tsx"
@@ -889,6 +970,9 @@ async fn execute_owned_harness(
             args.extend(
                 ["-m", "pytest", "-s", "-p", "no:cacheprovider", "--tb=short"].map(Into::into),
             );
+        }
+        HarnessRuntime::Unittest => {
+            args.extend(["-m", "unittest", "-v"].map(Into::into));
         }
         HarnessRuntime::NodeScript | HarnessRuntime::TsxScript => {
             if harness.runtime == HarnessRuntime::NodeScript {
@@ -950,7 +1034,15 @@ async fn execute_owned_harness(
     if let Some((module_root, module_name)) = python_module {
         launch_cwd = module_root;
         args.extend(["-m".into(), module_name.into()]);
+    } else if harness.runtime == HarnessRuntime::Unittest {
+        let (unittest_cwd, unittest_target) =
+            unittest_launch_target(&host_artifact, &context.workspace_root);
+        launch_cwd = unittest_cwd;
+        args.push(unittest_target);
     } else {
+        if harness.runtime == HarnessRuntime::Pytest {
+            launch_cwd = pytest_launch_cwd(&host_artifact, &launch_cwd, &context.workspace_root);
+        }
         args.push(host_artifact.clone().into_os_string());
     }
     for argument in harness.args.iter().chain(limits.harness_args.iter()) {

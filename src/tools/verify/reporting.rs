@@ -556,6 +556,40 @@ fn stage_status_text(status: StageStatus) -> &'static str {
     }
 }
 
+fn format_human_contract_value(value: &serde_json::Value, prefix_returned: bool) -> String {
+    if let Some(text) = value.as_str() {
+        return text.to_string();
+    }
+    if let Some(object) = value.as_object() {
+        if object.len() == 1 {
+            if let Some(inner) = object.get("value") {
+                return if prefix_returned {
+                    format!("returned {inner}")
+                } else {
+                    inner.to_string()
+                };
+            }
+        }
+        if let Some(err) = object.get("error").and_then(serde_json::Value::as_object) {
+            let err_type = err
+                .get("type")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("Error");
+            let err_msg = err
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .trim();
+            return if err_msg.is_empty() {
+                err_type.to_string()
+            } else {
+                format!("{err_type}: {err_msg}")
+            };
+        }
+    }
+    value.to_string()
+}
+
 pub fn report_human_summary(report: &VerificationReport) -> String {
     let mut out = String::new();
     let checking = behavioral_checking_summary(report);
@@ -858,6 +892,50 @@ pub fn report_human_summary(report: &VerificationReport) -> String {
                             clip_human(message, 140)
                         );
                     }
+                }
+            }
+        }
+    }
+
+    if let Some(contract_stage) = report.stages.iter().find(|stage| stage.name == "contract") {
+        if let Some(failure) = contract_stage
+            .detail
+            .as_ref()
+            .and_then(|detail| detail.get("failure"))
+            .filter(|value| value.is_object())
+        {
+            let path = failure
+                .get("path")
+                .and_then(|value| value.as_str())
+                .unwrap_or("<unknown>");
+            let oracle = failure
+                .get("oracle")
+                .and_then(|value| value.as_str())
+                .unwrap_or("unknown");
+            let args = failure
+                .get("args")
+                .map(serde_json::Value::to_string)
+                .unwrap_or_else(|| "[]".into());
+            let _ = writeln!(out);
+            let _ = writeln!(out, "Contract Failure:");
+            let _ = writeln!(
+                out,
+                "  {} args={} [oracle={}]",
+                clip_human(path, 120),
+                clip_human(&args, 180),
+                clip_human(oracle, 40)
+            );
+            if let Some(expected) = failure.get("expected") {
+                let expected_text = format_human_contract_value(expected, false);
+                let _ = writeln!(out, "  Expected: {}", clip_human(&expected_text, 180));
+            }
+            if let Some(actual) = failure.get("actual") {
+                let actual_text = format_human_contract_value(actual, oracle == "must_raise");
+                let _ = writeln!(out, "  Actual:   {}", clip_human(&actual_text, 180));
+            }
+            if let Some(reason) = failure.get("reason").and_then(|value| value.as_str()) {
+                if !reason.trim().is_empty() {
+                    let _ = writeln!(out, "  Reason:   {}", clip_human(reason, 200));
                 }
             }
         }

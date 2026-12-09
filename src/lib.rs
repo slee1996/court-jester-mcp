@@ -141,8 +141,15 @@ fn shared_ancestor(left: &Path, right: &Path) -> PathBuf {
         .unwrap_or_else(|| left.to_path_buf())
 }
 
-fn has_package_marker(dir: &Path) -> bool {
-    dir.join("package.json").is_file() || dir.join("pyproject.toml").is_file()
+fn has_package_marker(dir: &Path, language: Language) -> bool {
+    if dir.join("package.json").is_file() || dir.join("pyproject.toml").is_file() {
+        return true;
+    }
+    matches!(language, Language::Python)
+        && (dir.join("setup.py").is_file()
+            || dir.join("setup.cfg").is_file()
+            || dir.join("pytest.ini").is_file()
+            || dir.join("tox.ini").is_file())
 }
 
 fn has_workspace_marker(dir: &Path) -> bool {
@@ -167,11 +174,11 @@ fn dependency_marker(dir: &Path) -> bool {
     dir.join("node_modules").is_dir() || dir.join(".venv").is_dir()
 }
 
-fn nearest_package_root(start: &Path, stop: &Path) -> PathBuf {
+fn nearest_package_root(start: &Path, stop: &Path, language: Language) -> PathBuf {
     ancestors(start)
         .into_iter()
         .take_while(|dir| dir.starts_with(stop))
-        .find(|dir| has_package_marker(dir))
+        .find(|dir| has_package_marker(dir, language))
         .unwrap_or_else(|| start.to_path_buf())
 }
 
@@ -317,7 +324,7 @@ pub fn resolve_execution_context(
             .or_else(|| {
                 ancestors(target_parent)
                     .into_iter()
-                    .find(|dir| has_package_marker(dir))
+                    .find(|dir| has_package_marker(dir, request.language))
             })
             .unwrap_or_else(|| {
                 if request.target_file.is_some() {
@@ -349,11 +356,12 @@ pub fn resolve_execution_context(
         }
     }
 
-    let target_package_root = nearest_package_root(target_parent, &workspace_root);
+    let target_package_root =
+        nearest_package_root(target_parent, &workspace_root, request.language);
     let test_package_root = test_file
         .as_deref()
         .and_then(Path::parent)
-        .map(|parent| nearest_package_root(parent, &workspace_root));
+        .map(|parent| nearest_package_root(parent, &workspace_root, request.language));
     let mut dependency_starts = vec![target_parent];
     if let Some(parent) = test_file.as_deref().and_then(Path::parent) {
         dependency_starts.push(parent);

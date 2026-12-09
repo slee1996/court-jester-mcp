@@ -39,6 +39,7 @@ pub enum DetectedTestFramework {
     Vitest,
     Jest,
     Pytest,
+    Unittest,
 }
 
 /// Resolved authoritative test runner plan returned by [`resolve_authoritative_runner`].
@@ -342,23 +343,78 @@ pub fn context_declares_jest(context: &ExecutionContext) -> bool {
     false
 }
 
-/// Detect whether a Python test file requires pytest execution rather than plain
-/// script execution (`python3 <file>`).
-///
-/// Returns `true` when the file imports `pytest` OR defines top-level `def test_*` /
-/// `async def test_*` / `class Test*` without executing them at module top level
-/// (no `if __name__ == "__main__"`, `unittest.main(...)`, top-level `assert`, or
-/// top-level invocation of a defined test function).
-pub fn python_test_file_uses_pytest(code: &str) -> bool {
-    let mut defined_test_fns: Vec<String> = Vec::new();
-    let mut has_test_class = false;
-    let mut has_main_guard = false;
-    let mut has_unittest_main = false;
-    let mut has_top_level_assert = false;
+#[derive(Debug, Default)]
+struct PythonTestFileAnalysis {
+    imports_pytest: bool,
+    defined_test_fns: Vec<String>,
+    has_test_class: bool,
+    has_unittest_testcase_class: bool,
+    has_main_guard: bool,
+    has_unittest_main: bool,
+    has_top_level_assert: bool,
+    calls_defined_test_directly: bool,
+}
+
+impl PythonTestFileAnalysis {
+    fn is_self_executing(&self) -> bool {
+        self.has_main_guard
+            || self.has_unittest_main
+            || self.has_top_level_assert
+            || self.calls_defined_test_directly
+    }
+
+    fn is_pure_unittest_structure(&self) -> bool {
+        !self.imports_pytest && self.defined_test_fns.is_empty() && self.has_unittest_testcase_class
+    }
+
+    fn uses_pytest(&self) -> bool {
+        if self.imports_pytest {
+            return true;
+        }
+        if self.is_pure_unittest_structure() {
+            return false;
+        }
+        if self.defined_test_fns.is_empty() && !self.has_test_class {
+            return false;
+        }
+        !self.is_self_executing()
+    }
+
+    fn uses_unittest(&self) -> bool {
+        self.is_pure_unittest_structure() && !self.is_self_executing()
+    }
+}
+
+fn python_class_bases_include_testcase(bases_text: &str) -> bool {
+    bases_text.split(',').any(|raw_base| {
+        let candidate = raw_base.trim();
+        if candidate.is_empty() || candidate.contains('=') {
+            return false;
+        }
+        let base_no_generics = candidate.split('[').next().unwrap_or(candidate).trim();
+        let last_segment = base_no_generics
+            .rsplit('.')
+            .next()
+            .unwrap_or(base_no_generics)
+            .trim();
+        !last_segment.is_empty()
+            && (last_segment == "TestCase"
+                || last_segment == "IsolatedAsyncioTestCase"
+                || last_segment.ends_with("TestCase"))
+    })
+}
+
+fn analyze_python_test_file(code: &str) -> PythonTestFileAnalysis {
+    let mut analysis = PythonTestFileAnalysis::default();
     let mut top_level_exprs: Vec<&str> = Vec::new();
     let mut in_triple_quote: Option<&str> = None;
+    let lines: Vec<&str> = code.lines().collect();
+    let mut idx = 0usize;
 
-    for raw_line in code.lines() {
+    while idx < lines.len() {
+        let raw_line = lines[idx];
+        idx += 1;
+
         if let Some(delim) = in_triple_quote {
             if raw_line.contains(delim) {
                 in_triple_quote = None;
@@ -393,7 +449,8 @@ pub fn python_test_file_uses_pytest(code: &str) -> bool {
         }
 
         if python_line_imports_pytest(trimmed) {
-            return true;
+            analysis.imports_pytest = true;
+            return analysis;
         }
 
         let is_top_level = !code_line.starts_with([' ', '\t']);
@@ -411,7 +468,7 @@ pub fn python_test_file_uses_pytest(code: &str) -> bool {
                 .map(str::trim)
                 .unwrap_or_default();
             if name.starts_with("test_") {
-                defined_test_fns.push(name.to_string());
+                analysis.defined_test_fns.push(name.to_string());
             }
             continue;
         }
@@ -427,7 +484,21 @@ pub fn python_test_file_uses_pytest(code: &str) -> bool {
                     .get(4)
                     .is_none_or(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_')
             {
-                has_test_class = true;
+                analysis.has_test_class = true;
+            }
+            if let Some(open_idx) = rest.find('(') {
+                let mut bases_buf = rest[open_idx + 1..].to_string();
+                let mut lookahead = 0usize;
+                while !bases_buf.contains(')') && idx + lookahead < lines.len() && lookahead < 8 {
+                    let next_code = strip_python_comment(lines[idx + lookahead]).trim();
+                    bases_buf.push(' ');
+                    bases_buf.push_str(next_code);
+                    lookahead += 1;
+                }
+                let bases_slice = bases_buf.split(')').next().unwrap_or(&bases_buf);
+                if python_class_bases_include_testcase(bases_slice) {
+                    analysis.has_unittest_testcase_class = true;
+                }
             }
             continue;
         }
@@ -442,30 +513,44 @@ pub fn python_test_file_uses_pytest(code: &str) -> bool {
             && trimmed.contains("__name__")
             && (trimmed.contains("\"__main__\"") || trimmed.contains("'__main__'"))
         {
-            has_main_guard = true;
+            analysis.has_main_guard = true;
             continue;
         }
         if trimmed.contains("unittest.main(") {
-            has_unittest_main = true;
+            analysis.has_unittest_main = true;
         }
         if trimmed.starts_with("assert ") || trimmed.starts_with("assert(") {
-            has_top_level_assert = true;
+            analysis.has_top_level_assert = true;
         }
         top_level_exprs.push(trimmed);
     }
 
-    if defined_test_fns.is_empty() && !has_test_class {
-        return false;
-    }
-    if has_main_guard || has_unittest_main || has_top_level_assert {
-        return false;
-    }
-    let calls_defined_test_directly = top_level_exprs.iter().any(|line| {
-        defined_test_fns
+    analysis.calls_defined_test_directly = top_level_exprs.iter().any(|line| {
+        analysis
+            .defined_test_fns
             .iter()
             .any(|name| line.contains(&format!("{name}(")))
     });
-    !calls_defined_test_directly
+    analysis
+}
+
+/// Detect whether a Python test file requires pytest execution rather than plain
+/// script execution (`python3 <file>`) or `python3 -m unittest`.
+///
+/// Returns `true` when the file imports `pytest` OR defines top-level `def test_*` /
+/// `async def test_*` / plain pytest `class Test*` (not a pure `unittest.TestCase`
+/// file) without executing them at module top level (no `if __name__ == "__main__"`,
+/// `unittest.main(...)`, top-level `assert`, or top-level invocation of a defined
+/// test function).
+pub fn python_test_file_uses_pytest(code: &str) -> bool {
+    analyze_python_test_file(code).uses_pytest()
+}
+
+/// Detect whether a Python test file is a pure `unittest.TestCase` test suite that
+/// requires `python3 -m unittest` execution rather than plain script execution
+/// (`python3 <file>` would silently execute 0 tests without `unittest.main()`).
+pub fn python_test_file_uses_unittest(code: &str) -> bool {
+    analyze_python_test_file(code).uses_unittest()
 }
 
 fn strip_python_comment(line: &str) -> &str {
@@ -525,44 +610,65 @@ pub fn resolve_authoritative_runner(
     context: &ExecutionContext,
 ) -> ResolvedAuthoritativeRunner {
     match language {
-        Language::Python => match requested {
-            TestRunner::RepoNative => ResolvedAuthoritativeRunner {
-                selected_runner: TestRunner::RepoNative,
-                runtime: HarnessRuntime::Pytest,
-                adapter: Some(TestAdapter::Pytest),
-                unsupported_reason: None,
-            },
-            TestRunner::Auto => {
-                if python_test_file_uses_pytest(test_code) {
-                    ResolvedAuthoritativeRunner {
-                        selected_runner: TestRunner::Auto,
-                        runtime: HarnessRuntime::Pytest,
-                        adapter: Some(TestAdapter::Pytest),
-                        unsupported_reason: None,
-                    }
-                } else {
-                    ResolvedAuthoritativeRunner {
-                        selected_runner: TestRunner::Auto,
-                        runtime: HarnessRuntime::Python,
-                        adapter: None,
-                        unsupported_reason: None,
+        Language::Python => {
+            let python_analysis = analyze_python_test_file(test_code);
+            match requested {
+                TestRunner::RepoNative => {
+                    if python_analysis.is_pure_unittest_structure() {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::RepoNative,
+                            runtime: HarnessRuntime::Unittest,
+                            adapter: Some(TestAdapter::Unittest),
+                            unsupported_reason: None,
+                        }
+                    } else {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::RepoNative,
+                            runtime: HarnessRuntime::Pytest,
+                            adapter: Some(TestAdapter::Pytest),
+                            unsupported_reason: None,
+                        }
                     }
                 }
-            }
-            TestRunner::Node | TestRunner::Bun => ResolvedAuthoritativeRunner {
-                selected_runner: requested,
-                runtime: HarnessRuntime::Python,
-                adapter: None,
-                unsupported_reason: Some(format!(
-                    "test runner '{}' is not supported for Python; use --test-runner auto or repo-native",
-                    match requested {
-                        TestRunner::Node => "node",
-                        TestRunner::Bun => "bun",
-                        _ => unreachable!(),
+                TestRunner::Auto => {
+                    if python_analysis.uses_pytest() {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::Auto,
+                            runtime: HarnessRuntime::Pytest,
+                            adapter: Some(TestAdapter::Pytest),
+                            unsupported_reason: None,
+                        }
+                    } else if python_analysis.uses_unittest() {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::Auto,
+                            runtime: HarnessRuntime::Unittest,
+                            adapter: Some(TestAdapter::Unittest),
+                            unsupported_reason: None,
+                        }
+                    } else {
+                        ResolvedAuthoritativeRunner {
+                            selected_runner: TestRunner::Auto,
+                            runtime: HarnessRuntime::Python,
+                            adapter: None,
+                            unsupported_reason: None,
+                        }
                     }
-                )),
-            },
-        },
+                }
+                TestRunner::Node | TestRunner::Bun => ResolvedAuthoritativeRunner {
+                    selected_runner: requested,
+                    runtime: HarnessRuntime::Python,
+                    adapter: None,
+                    unsupported_reason: Some(format!(
+                        "test runner '{}' is not supported for Python; use --test-runner auto or repo-native",
+                        match requested {
+                            TestRunner::Node => "node",
+                            TestRunner::Bun => "bun",
+                            _ => unreachable!(),
+                        }
+                    )),
+                },
+            }
+        }
         Language::TypeScript => match requested {
             TestRunner::Node => ResolvedAuthoritativeRunner {
                 selected_runner: TestRunner::Node,
@@ -601,7 +707,7 @@ pub fn resolve_authoritative_runner(
                     adapter: Some(TestAdapter::JestJson),
                     unsupported_reason: None,
                 },
-                Some(DetectedTestFramework::Pytest) | None => {
+                Some(DetectedTestFramework::Pytest | DetectedTestFramework::Unittest) | None => {
                     if typescript_code_requires_bun_runtime(test_code) {
                         ResolvedAuthoritativeRunner {
                             selected_runner: TestRunner::Bun,
@@ -640,12 +746,10 @@ pub fn resolve_authoritative_runner(
                     .and_then(|source| source.source_file.as_deref())
                     .or(context.target_source.source_file.as_deref())
                     .and_then(Path::to_str);
-                let repo_bun = detect_repo_typescript_runner(
-                    context.workspace_root.to_str(),
-                    source_file,
-                )
-                .as_deref()
-                    == Some("bun");
+                let repo_bun =
+                    detect_repo_typescript_runner(context.workspace_root.to_str(), source_file)
+                        .as_deref()
+                        == Some("bun");
                 match detect_typescript_test_framework(test_code) {
                     Some(DetectedTestFramework::BunTest) => ResolvedAuthoritativeRunner {
                         selected_runner: TestRunner::RepoNative,
@@ -671,7 +775,8 @@ pub fn resolve_authoritative_runner(
                         adapter: Some(TestAdapter::JestJson),
                         unsupported_reason: None,
                     },
-                    Some(DetectedTestFramework::Pytest) | None => {
+                    Some(DetectedTestFramework::Pytest | DetectedTestFramework::Unittest)
+                    | None => {
                         if repo_bun || typescript_code_requires_bun_runtime(test_code) {
                             ResolvedAuthoritativeRunner {
                                 selected_runner: TestRunner::RepoNative,
@@ -2043,6 +2148,238 @@ fn classify_pytest_result(
     })
 }
 
+fn unittest_ran_zero_tests(combined: &str) -> bool {
+    let lower = combined.to_ascii_lowercase();
+    (lower.contains("ran 0 tests") || lower.contains("no tests ran"))
+        && !lower.contains("failed (")
+        && !lower.contains("unittest.loader._failedtest")
+}
+
+fn is_python_exception_summary_line(trimmed: &str) -> bool {
+    if trimmed.starts_with("File ")
+        || trimmed.starts_with("Traceback")
+        || trimmed.starts_with("ERROR")
+        || trimmed.starts_with("FAIL")
+    {
+        return false;
+    }
+    let head = trimmed.split(':').next().unwrap_or(trimmed).trim();
+    if head.is_empty() || head.contains(char::is_whitespace) {
+        return false;
+    }
+    let valid_dotted = head.split('.').all(|segment| {
+        !segment.is_empty()
+            && segment
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && segment
+                .chars()
+                .next()
+                .is_some_and(|ch| ch == '_' || ch.is_ascii_alphabetic())
+    });
+    if !valid_dotted {
+        return false;
+    }
+    let last = head.rsplit('.').next().unwrap_or(head);
+    last.ends_with("Error")
+        || last.ends_with("Exception")
+        || last.ends_with("Warning")
+        || last == "SystemExit"
+}
+
+fn classify_unittest_result(
+    process: &ExecutionResult,
+    limits: &ExecutionLimits,
+    command: Option<&str>,
+) -> Option<FailureDiagnostic> {
+    let cmd_suffix = format_command_suffix(command);
+    let combined = format!("{}\n{}", process.stdout, process.stderr);
+
+    if process.exit_code == Some(0) {
+        if unittest_ran_zero_tests(&combined) {
+            return Some(FailureDiagnostic {
+                domain: FailureDomain::Environment,
+                kind: FailureKind::HarnessProtocol,
+                component: DiagnosticComponent::AuthoritativeTestRunner,
+                impact: DiagnosticImpact::Blocking,
+                message: format!(
+                    "unittest collected 0 tests; no authoritative tests executed{cmd_suffix}"
+                ),
+                process: process.termination.clone(),
+                limits: Some(limits.clone()),
+            });
+        }
+        return None;
+    }
+
+    if process.exit_code == Some(5) || unittest_ran_zero_tests(&combined) {
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::Environment,
+            kind: FailureKind::HarnessProtocol,
+            component: DiagnosticComponent::AuthoritativeTestRunner,
+            impact: DiagnosticImpact::Blocking,
+            message: format!(
+                "unittest collected 0 tests (exit_code={:?}); no authoritative tests executed{cmd_suffix}",
+                process.exit_code
+            ),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
+
+    let mut real_failure_headers: Vec<&str> = Vec::new();
+    let mut loader_error_lines: Vec<&str> = Vec::new();
+    let mut exception_lines: Vec<&str> = Vec::new();
+    let mut has_loader_error = false;
+    let mut has_import_or_syntax_error = false;
+    let mut has_loader_traceback = false;
+    let mut saw_ran_tests = false;
+    let mut saw_failed_summary = false;
+
+    for raw_line in combined.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with("Ran ") && trimmed.contains(" test") {
+            saw_ran_tests = true;
+            continue;
+        }
+        if trimmed.starts_with("FAILED (") {
+            saw_failed_summary = true;
+            continue;
+        }
+        if trimmed.starts_with("FAIL: ") {
+            real_failure_headers.push(trimmed);
+            continue;
+        }
+        if trimmed.starts_with("ERROR: ") {
+            if trimmed.contains("unittest.loader._FailedTest") {
+                has_loader_error = true;
+                loader_error_lines.push(trimmed);
+            } else {
+                real_failure_headers.push(trimmed);
+            }
+            continue;
+        }
+        if trimmed.contains("unittest.loader._FailedTest")
+            || trimmed.starts_with("ImportError: Failed to import test module:")
+        {
+            has_loader_error = true;
+            loader_error_lines.push(trimmed);
+            continue;
+        }
+        if trimmed.contains("unittest/loader.py")
+            || trimmed.contains("unittest\\loader.py")
+            || trimmed.contains("unittest/main.py")
+            || trimmed.contains("unittest\\main.py")
+        {
+            has_loader_traceback = true;
+            continue;
+        }
+        if trimmed.starts_with("ModuleNotFoundError:")
+            || trimmed.starts_with("ImportError:")
+            || trimmed.starts_with("SyntaxError:")
+            || trimmed.starts_with("IndentationError:")
+            || trimmed.starts_with("TabError:")
+        {
+            has_import_or_syntax_error = true;
+            loader_error_lines.push(trimmed);
+            exception_lines.push(trimmed);
+            continue;
+        }
+        if is_python_exception_summary_line(trimmed) {
+            exception_lines.push(trimmed);
+        }
+    }
+
+    let has_real_test_failure = !real_failure_headers.is_empty();
+    if (has_loader_error || has_import_or_syntax_error || has_loader_traceback)
+        && !has_real_test_failure
+    {
+        let mut parts: Vec<&str> = Vec::new();
+        for line in loader_error_lines.iter().chain(exception_lines.iter()) {
+            if !parts.contains(line) {
+                parts.push(line);
+                if parts.len() == 2 {
+                    break;
+                }
+            }
+        }
+        let excerpt = if parts.is_empty() {
+            bounded_excerpt(&combined, 220)
+        } else {
+            bounded_excerpt(&parts.join(" | "), 240)
+        };
+        let detail = if excerpt.is_empty() {
+            "unittest failed to import or load test module".to_string()
+        } else {
+            excerpt
+        };
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::Environment,
+            kind: FailureKind::ModuleLoad,
+            component: DiagnosticComponent::ModuleLoader,
+            impact: DiagnosticImpact::Blocking,
+            message: format!("unittest failed during test loading: {detail}{cmd_suffix}"),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
+
+    if has_real_test_failure || (saw_ran_tests && saw_failed_summary && !has_loader_error) {
+        let mut parts: Vec<&str> = Vec::new();
+        if let Some(header) = real_failure_headers.first() {
+            parts.push(header);
+        }
+        if let Some(exc) = exception_lines.first() {
+            if !parts.contains(exc) {
+                parts.push(exc);
+            }
+        }
+        let detail = if parts.is_empty() {
+            let fallback = bounded_excerpt(&combined, 220);
+            if fallback.is_empty() {
+                String::new()
+            } else {
+                format!(": {fallback}")
+            }
+        } else {
+            format!(": {}", bounded_excerpt(&parts.join(" | "), 240))
+        };
+        return Some(FailureDiagnostic {
+            domain: FailureDomain::TargetCode,
+            kind: FailureKind::AssertionFailure,
+            component: DiagnosticComponent::AuthoritativeTestRunner,
+            impact: DiagnosticImpact::Gating,
+            message: format!("authoritative unittest test failed{detail}{cmd_suffix}"),
+            process: process.termination.clone(),
+            limits: Some(limits.clone()),
+        });
+    }
+
+    let detail = {
+        let fallback = bounded_excerpt(&combined, 220);
+        if fallback.is_empty() {
+            String::new()
+        } else {
+            format!(": {fallback}")
+        }
+    };
+    Some(FailureDiagnostic {
+        domain: FailureDomain::VerifierHarness,
+        kind: FailureKind::HarnessProtocol,
+        component: DiagnosticComponent::AuthoritativeTestRunner,
+        impact: DiagnosticImpact::Blocking,
+        message: format!(
+            "unittest exited {:?} without a recognized test result{detail}{cmd_suffix}",
+            process.exit_code
+        ),
+        process: process.termination.clone(),
+        limits: Some(limits.clone()),
+    })
+}
+
 pub(super) fn harness_diagnostics(
     adapter: Option<TestAdapter>,
     process: &ExecutionResult,
@@ -2227,9 +2564,16 @@ pub(super) fn harness_diagnostics_with_command(
         });
     }
 
-    // Pytest must verify positive collection even on exit 0 (e.g., if a plugin overrides exit 5).
+    // Pytest and unittest must verify positive collection even on exit 0
+    // (e.g., Python <=3.11 unittest exits 0 on 0 tests; pytest plugins may override exit 5).
     if adapter == Some(TestAdapter::Pytest) && process.exit_code == Some(0) {
         if let Some(diagnostic) = classify_pytest_result(process, limits, command) {
+            diagnostics.push(diagnostic);
+        }
+        return diagnostics;
+    }
+    if adapter == Some(TestAdapter::Unittest) && process.exit_code == Some(0) {
+        if let Some(diagnostic) = classify_unittest_result(process, limits, command) {
             diagnostics.push(diagnostic);
         }
         return diagnostics;
@@ -2250,6 +2594,14 @@ pub(super) fn harness_diagnostics_with_command(
                 return diagnostics;
             }
             if let Some(diagnostic) = classify_pytest_result(process, limits, command) {
+                diagnostics.push(diagnostic);
+            }
+        }
+        TestAdapter::Unittest => {
+            if has_non_target_blocker {
+                return diagnostics;
+            }
+            if let Some(diagnostic) = classify_unittest_result(process, limits, command) {
                 diagnostics.push(diagnostic);
             }
         }

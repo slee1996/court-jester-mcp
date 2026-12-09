@@ -1479,7 +1479,7 @@ pub fn classify_input(
             Some(VariadicKind::Keyword) => {
                 let known_names = domains
                     .iter()
-                    .filter(|candidate| candidate.variadic.is_none() && candidate.keyword_only)
+                    .filter(|candidate| candidate.variadic.is_none())
                     .map(|candidate| candidate.parameter.as_str())
                     .collect::<std::collections::BTreeSet<_>>();
                 for (_, value) in arguments

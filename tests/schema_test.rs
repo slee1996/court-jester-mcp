@@ -151,6 +151,22 @@ fn pytest_runtime_adapter_and_provenance_round_trip() {
         serde_json::from_value::<TestAdapter>(serde_json::json!("pytest")).unwrap(),
         TestAdapter::Pytest
     );
+    assert_eq!(
+        serde_json::to_value(HarnessRuntime::Unittest).unwrap(),
+        serde_json::json!("unittest")
+    );
+    assert_eq!(
+        serde_json::from_value::<HarnessRuntime>(serde_json::json!("unittest")).unwrap(),
+        HarnessRuntime::Unittest
+    );
+    assert_eq!(
+        serde_json::to_value(TestAdapter::Unittest).unwrap(),
+        serde_json::json!("unittest")
+    );
+    assert_eq!(
+        serde_json::from_value::<TestAdapter>(serde_json::json!("unittest")).unwrap(),
+        TestAdapter::Unittest
+    );
 
     let tool = ToolProvenance::current();
     assert_eq!(tool.name, "court-jester");

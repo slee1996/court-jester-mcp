@@ -15,7 +15,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from bench.feedback import format_verify_feedback
+from bench.feedback import format_test_quality_feedback, format_verify_feedback
 from bench.reporting import (
     report_has_target_failure,
     report_metadata,
@@ -291,6 +291,18 @@ def _parse_positive_int(value: Any, *, field_name: str) -> int:
     return parsed
 
 
+def _parse_non_negative_int(value: Any, *, field_name: str) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"Invalid integer value for {field_name}: {value!r}")
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid integer value for {field_name}: {value!r}") from exc
+    if parsed < 0:
+        raise ValueError(f"{field_name} must be non-negative, got {value!r}")
+    return parsed
+
+
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as fh:
@@ -409,6 +421,211 @@ def is_eligible_source_file(relpath: str) -> tuple[bool, str | None]:
         return True, "typescript"
 
     return False, None
+
+
+def is_workspace_test_file(relpath: str, language: str) -> bool:
+    """Return True if relpath is a test file strictly inside the workspace (never /tests)."""
+    cleaned = relpath.replace("\\", "/").strip()
+    if not cleaned:
+        return False
+    if cleaned.startswith("/tests") or cleaned == "/tests":
+        return False
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    if not cleaned or cleaned.startswith("/") or cleaned.startswith("../") or "/../" in cleaned:
+        return False
+
+    parts = [p for p in cleaned.split("/") if p]
+    if not parts:
+        return False
+
+    for directory in parts[:-1]:
+        if (
+            directory in IGNORED_DIRS
+            or directory.startswith(".")
+            or directory.endswith(".egg-info")
+        ):
+            return False
+
+    filename = parts[-1]
+    if filename.startswith("."):
+        return False
+
+    if language == "python":
+        if not filename.endswith(".py") or filename in {"conftest.py", "__init__.py"}:
+            return False
+        if filename.startswith("test_") or filename.endswith("_test.py"):
+            return True
+        return any(d in EXCLUDED_TEST_DIRS for d in parts[:-1])
+
+    if language == "typescript":
+        if filename.endswith(".d.ts"):
+            return False
+        if filename.endswith((".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")):
+            return True
+        return filename.endswith((".ts", ".tsx")) and any(
+            d in EXCLUDED_TEST_DIRS for d in parts[:-1]
+        )
+
+    return False
+
+
+def select_changed_test_file_for_source(
+    source_relpath: str,
+    language: str,
+    all_changed: list[str],
+) -> str | None:
+    """Select the best matching workspace test file from changed/created files."""
+    candidates = [
+        rel
+        for rel in all_changed
+        if rel != source_relpath and is_workspace_test_file(rel, language)
+    ]
+    if not candidates:
+        return None
+
+    source_norm = source_relpath.replace("\\", "/").lstrip("./")
+    source_dir = posixpath.dirname(source_norm)
+    source_base = posixpath.basename(source_norm)
+    source_stem = source_base.rsplit(".", 1)[0]
+    exact_names = (
+        {f"test_{source_stem}.py", f"{source_stem}_test.py"}
+        if language == "python"
+        else {
+            f"{source_stem}.test.ts",
+            f"{source_stem}.test.tsx",
+            f"{source_stem}.spec.ts",
+            f"{source_stem}.spec.tsx",
+        }
+    )
+
+    def rank(candidate: str) -> tuple[int, int, str]:
+        cand_norm = candidate.replace("\\", "/").lstrip("./")
+        cand_dir = posixpath.dirname(cand_norm)
+        cand_base = posixpath.basename(cand_norm)
+        if cand_base in exact_names:
+            tier = 0 if cand_dir == source_dir else 1
+            return (tier, len(cand_norm), cand_norm)
+        if source_stem and source_stem in cand_base:
+            return (2, len(cand_norm), cand_norm)
+        if len(candidates) == 1:
+            return (3, len(cand_norm), cand_norm)
+        return (99, len(cand_norm), cand_norm)
+
+    best = min(candidates, key=rank)
+    if rank(best)[0] >= 99:
+        return None
+    return best
+
+
+def _sibling_test_candidates(source_relpath: str, language: str) -> list[str]:
+    """Build deterministic workspace-relative sibling test paths to probe."""
+    source_norm = source_relpath.replace("\\", "/").lstrip("./")
+    source_dir = posixpath.dirname(source_norm)
+    source_base = posixpath.basename(source_norm)
+    source_stem = source_base.rsplit(".", 1)[0]
+    if not source_stem:
+        return []
+
+    raw_candidates: list[str] = []
+    if language == "python":
+        if source_dir:
+            raw_candidates.extend(
+                [
+                    posixpath.join(source_dir, f"test_{source_stem}.py"),
+                    posixpath.join(source_dir, f"{source_stem}_test.py"),
+                ]
+            )
+            parts = source_dir.split("/")
+            if len(parts) > 1:
+                sub = "/".join(parts[1:])
+                raw_candidates.extend(
+                    [
+                        posixpath.join("tests", sub, f"test_{source_stem}.py"),
+                        posixpath.join("tests", sub, f"{source_stem}_test.py"),
+                    ]
+                )
+        raw_candidates.extend(
+            [
+                f"test_{source_stem}.py",
+                f"{source_stem}_test.py",
+                posixpath.join("tests", f"test_{source_stem}.py"),
+                posixpath.join("tests", f"{source_stem}_test.py"),
+                posixpath.join("tests", "unit", f"test_{source_stem}.py"),
+                posixpath.join("test", f"test_{source_stem}.py"),
+            ]
+        )
+    elif language == "typescript":
+        suffixes = (".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx")
+        if source_dir:
+            for sfx in suffixes:
+                raw_candidates.append(posixpath.join(source_dir, f"{source_stem}{sfx}"))
+                raw_candidates.append(
+                    posixpath.join(source_dir, "__tests__", f"{source_stem}{sfx}")
+                )
+        for sfx in suffixes:
+            raw_candidates.append(f"{source_stem}{sfx}")
+            raw_candidates.append(posixpath.join("tests", f"{source_stem}{sfx}"))
+            raw_candidates.append(posixpath.join("__tests__", f"{source_stem}{sfx}"))
+
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for cand in raw_candidates:
+        norm = posixpath.normpath(cand)
+        if norm not in seen and is_workspace_test_file(norm, language):
+            seen.add(norm)
+            deduped.append(norm)
+    return deduped
+
+
+def extract_survived_mutants(
+    report: dict[str, Any] | None,
+    *,
+    relpath: str | None = None,
+    test_file: str | None = None,
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    """Extract test_quality counts and compact survived mutant records from a verify report."""
+    counts: dict[str, int] = {}
+    survived: list[dict[str, Any]] = []
+    if not isinstance(report, dict) or not isinstance(report.get("stages"), list):
+        return counts, survived
+
+    for stage in report["stages"]:
+        if not isinstance(stage, dict) or stage.get("name") != "test_quality":
+            continue
+        detail = stage.get("detail") if isinstance(stage.get("detail"), dict) else {}
+        raw_counts = detail.get("counts")
+        if isinstance(raw_counts, dict):
+            for key, val in raw_counts.items():
+                if isinstance(val, int) and not isinstance(val, bool):
+                    counts[str(key)] = val
+        raw_mutants = detail.get("mutants")
+        if isinstance(raw_mutants, list):
+            for entry in raw_mutants:
+                if not isinstance(entry, dict):
+                    continue
+                if str(entry.get("outcome") or "").lower() != "survived":
+                    continue
+                mutation = (
+                    entry.get("mutation")
+                    if isinstance(entry.get("mutation"), dict)
+                    else {}
+                )
+                survived.append(
+                    {
+                        "relpath": relpath,
+                        "test_file": test_file,
+                        "id": mutation.get("id"),
+                        "function": mutation.get("function"),
+                        "line": mutation.get("line"),
+                        "operator": mutation.get("operator"),
+                        "original": mutation.get("original"),
+                        "replacement": mutation.get("replacement"),
+                        "witness": mutation.get("witness"),
+                        "reason": entry.get("reason"),
+                    }
+                )
+    return counts, survived
 
 
 def _parse_codex_jsonl_usage(stdout: str) -> tuple[int, int, int, list[str]]:
@@ -553,6 +770,7 @@ def _summarize_verify_report(
     language: str,
     diff_used: bool,
     outcome: ExecOutcome,
+    test_file: str | None = None,
 ) -> dict[str, Any]:
     verdict = report_verdict(report) if report is not None else None
     strength = report_strength(report) if report is not None else None
@@ -677,11 +895,20 @@ def _summarize_verify_report(
             else f"invalid_verify_report(exit_code={outcome.exit_code})"
         )
 
+    test_quality_counts, survived_mutants = extract_survived_mutants(
+        report, relpath=relpath, test_file=test_file
+    )
+    survived_count = max(
+        len(survived_mutants),
+        int(test_quality_counts.get("survived", 0)),
+    )
+
     return {
         "relpath": relpath,
         "path": abs_path,
         "language": language,
         "diff_used": diff_used,
+        "test_file": test_file,
         "exit_code": outcome.exit_code,
         "timed_out": outcome.timed_out,
         "duration_ms": outcome.duration_ms,
@@ -695,6 +922,9 @@ def _summarize_verify_report(
         "execute_failure_kinds": execute_failure_kinds,
         "module_load_blocked": module_load_blocked,
         "no_inputs_reached": no_inputs_reached,
+        "test_quality_counts": test_quality_counts,
+        "survived_mutants": survived_mutants,
+        "survived_mutants_count": survived_count,
         "metadata": meta,
         "tool_error": tool_error,
     }
@@ -796,6 +1026,8 @@ class CourtJesterCodexAgent(BaseAgent):
         verify_timeout_sec: float | int | str = 45,
         max_verify_files: int | str = 5,
         allow_musl_fallback: bool | str | int = True,
+        test_quality_mutants: int | str = 0,
+        repair_on_survived_mutants: bool | str | int = False,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -830,6 +1062,12 @@ class CourtJesterCodexAgent(BaseAgent):
         )
         self.allow_musl_fallback = _parse_bool(
             allow_musl_fallback, field_name="allow_musl_fallback"
+        )
+        self.test_quality_mutants = _parse_non_negative_int(
+            test_quality_mutants, field_name="test_quality_mutants"
+        )
+        self.repair_on_survived_mutants = _parse_bool(
+            repair_on_survived_mutants, field_name="repair_on_survived_mutants"
         )
         self._extra_secrets: tuple[str, ...] = ()
 
@@ -1477,6 +1715,57 @@ class CourtJesterCodexAgent(BaseAgent):
             "error": error_summary,
         }
 
+    def _discover_test_file_for_source(
+        self,
+        session: TmuxSession,
+        cenv: ContainerEnv,
+        base_env: dict[str, str],
+        *,
+        relpath: str,
+        language: str,
+        all_changed: list[str],
+    ) -> str | None:
+        """Discover a matching test file strictly inside cenv.workdir (never /tests)."""
+        changed_match = select_changed_test_file_for_source(
+            relpath, language, all_changed
+        )
+        if changed_match is not None:
+            return changed_match
+
+        candidates = _sibling_test_candidates(relpath, language)
+        if not candidates:
+            return None
+
+        workdir_norm = posixpath.normpath(cenv.workdir)
+        workdir_prefix = workdir_norm.rstrip("/") + "/"
+        safe_candidates: list[str] = []
+        for cand in candidates:
+            abs_cand = posixpath.normpath(posixpath.join(workdir_norm, cand))
+            if abs_cand.startswith("/tests/") or abs_cand == "/tests":
+                continue
+            if not abs_cand.startswith(workdir_prefix):
+                continue
+            safe_candidates.append(cand)
+        if not safe_candidates:
+            return None
+
+        checks = "; ".join(
+            f'if [ -f {shlex.quote(cand)} ]; then printf "%s\\n" {shlex.quote(cand)}; exit 0; fi'
+            for cand in safe_candidates
+        )
+        outcome = _exec(
+            session,
+            ["sh", "-c", checks],
+            workdir=cenv.workdir,
+            env=base_env,
+            timeout_sec=10,
+            timeout_mode=cenv.timeout_mode,
+        )
+        found = outcome.stdout.strip().splitlines()[0].strip() if outcome.stdout.strip() else ""
+        if found and is_workspace_test_file(found, language):
+            return found
+        return None
+
     def _run_verify_round(
         self,
         session: TmuxSession,
@@ -1485,6 +1774,7 @@ class CourtJesterCodexAgent(BaseAgent):
         snapshot: dict[str, Any],
         *,
         eligible_files: list[tuple[str, str, bool]],
+        all_changed: list[str] | None = None,
         round_num: int,
         logging_dir: Path | None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1495,6 +1785,9 @@ class CourtJesterCodexAgent(BaseAgent):
 
         summaries: list[dict[str, Any]] = []
         feedback_items: list[dict[str, Any]] = []
+        changed_list = list(all_changed or [])
+        workdir_norm = posixpath.normpath(cenv.workdir)
+        workdir_prefix = workdir_norm.rstrip("/") + "/"
 
         for idx, (relpath, language, existed_before) in enumerate(
             eligible_files[: self.max_verify_files]
@@ -1511,6 +1804,29 @@ class CourtJesterCodexAgent(BaseAgent):
                 diff_index=diff_index,
             )
 
+            test_relpath: str | None = None
+            abs_test_path: str | None = None
+            if self.test_quality_mutants > 0:
+                discovered = self._discover_test_file_for_source(
+                    session,
+                    cenv,
+                    base_env,
+                    relpath=relpath,
+                    language=language,
+                    all_changed=changed_list,
+                )
+                if discovered is not None:
+                    candidate_abs = posixpath.normpath(
+                        posixpath.join(workdir_norm, discovered)
+                    )
+                    if (
+                        candidate_abs.startswith(workdir_prefix)
+                        and not candidate_abs.startswith("/tests/")
+                        and candidate_abs != "/tests"
+                    ):
+                        test_relpath = discovered
+                        abs_test_path = candidate_abs
+
             cmd = [
                 "/usr/local/bin/court-jester",
                 "verify",
@@ -1525,6 +1841,15 @@ class CourtJesterCodexAgent(BaseAgent):
             ]
             if diff_path is not None:
                 cmd.extend(["--diff-file", diff_path])
+            if abs_test_path is not None and self.test_quality_mutants > 0:
+                cmd.extend(
+                    [
+                        "--test-file",
+                        abs_test_path,
+                        "--test-quality",
+                        str(self.test_quality_mutants),
+                    ]
+                )
 
             outcome = _exec(
                 session,
@@ -1561,10 +1886,14 @@ class CourtJesterCodexAgent(BaseAgent):
                 language=language,
                 diff_used=diff_path is not None,
                 outcome=outcome,
+                test_file=test_relpath,
             )
             summaries.append(summary)
             if parsed is not None:
-                feedback_items.append({"path": abs_path, "response": parsed})
+                item: dict[str, Any] = {"path": abs_path, "response": parsed}
+                if abs_test_path is not None:
+                    item["test_file"] = abs_test_path
+                feedback_items.append(item)
 
         return summaries, feedback_items
 
@@ -1657,8 +1986,16 @@ class CourtJesterCodexAgent(BaseAgent):
             "court_jester_verify_failures": 0,
             "court_jester_verify_failures_final": 0,
             "court_jester_repair_attempts": 0,
+            "repair_trigger": None,
             "repaired_after_verify_failure": False,
             "court_jester_blocked_final": False,
+            "test_quality_mutants": self.test_quality_mutants,
+            "repair_on_survived_mutants": self.repair_on_survived_mutants,
+            "survived_mutants": [],
+            "survived_mutants_count": 0,
+            "survived_mutants_final": [],
+            "survived_mutants_count_final": 0,
+            "mutants_reduced_after_hardening": False,
             "verify_infra_error": False,
             "verify_round1": [],
             "verify_round2": [],
@@ -1836,6 +2173,7 @@ class CourtJesterCodexAgent(BaseAgent):
                             base_env,
                             snapshot,
                             eligible_files=eligible_round1,
+                            all_changed=all_changed,
                             round_num=1,
                             logging_dir=logging_dir,
                         )
@@ -1850,20 +2188,49 @@ class CourtJesterCodexAgent(BaseAgent):
                         round1_infra_errors = sum(
                             1 for s in round1_summaries if s.get("tool_error") is not None
                         )
+                        round1_survived = [
+                            mutant
+                            for s in round1_summaries
+                            for mutant in (s.get("survived_mutants") or [])
+                        ]
+                        round1_survived_count = sum(
+                            int(s.get("survived_mutants_count") or 0)
+                            for s in round1_summaries
+                        )
                         telemetry["court_jester_verify_failures"] = round1_fail_count
                         telemetry["court_jester_verify_failures_final"] = (
                             round1_fail_count
                         )
                         telemetry["court_jester_blocked_final"] = round1_fail_count > 0
+                        telemetry["survived_mutants"] = round1_survived
+                        telemetry["survived_mutants_count"] = round1_survived_count
+                        telemetry["survived_mutants_final"] = list(round1_survived)
+                        telemetry["survived_mutants_count_final"] = round1_survived_count
                         if round1_infra_errors > 0:
                             telemetry["verify_infra_error"] = True
 
-                        # Trigger repair ONLY on concrete verdict == "fail"
+                        # Trigger repair on concrete verdict == "fail", or (strictly opt-in)
+                        # when tests pass yet behavior-sensitive mutants survive.
                         failing_feedback_items = [
                             item
                             for item in round1_feedback_items
                             if report_verdict(item.get("response")) == "fail"
                         ]
+                        survived_mutant_paths = {
+                            str(s["path"])
+                            for s in round1_summaries
+                            if int(s.get("survived_mutants_count") or 0) > 0
+                            and s.get("stage_statuses", {}).get("test") == "passed"
+                            and s.get("path")
+                        }
+                        survived_feedback_items = [
+                            item
+                            for item in round1_feedback_items
+                            if str(item.get("path") or "") in survived_mutant_paths
+                        ]
+
+                        repair_prompt: str | None = None
+                        repair_trigger: str | None = None
                         if (
                             round1_fail_count > 0
                             and failing_feedback_items
@@ -1882,7 +2249,31 @@ class CourtJesterCodexAgent(BaseAgent):
                                 "Fix the reported verification failures while ensuring "
                                 "all original task requirements remain satisfied."
                             )
+                            repair_trigger = "verify_failure"
+                        elif (
+                            round1_fail_count == 0
+                            and self.test_quality_mutants > 0
+                            and self.repair_on_survived_mutants
+                            and survived_feedback_items
+                            and _remaining_budget_sec() > cleanup_margin_sec
+                        ):
+                            mutant_feedback = format_test_quality_feedback(
+                                survived_feedback_items,
+                                workspace=Path(cenv.workdir),
+                            )
+                            repair_prompt = (
+                                f"Original task:\n{instruction}\n\n"
+                                "Automated test-quality mutation feedback after your previous edit:\n"
+                                f"{mutant_feedback}\n\n"
+                                "Strengthen your tests (and fix any uncovered implementation edge case) "
+                                "so the surviving mutants are killed while keeping all original task "
+                                "requirements satisfied."
+                            )
+                            repair_trigger = "survived_mutants"
+
+                        if repair_prompt is not None and repair_trigger is not None:
                             telemetry["court_jester_repair_attempts"] = 1
+                            telemetry["repair_trigger"] = repair_trigger
                             repair_timeout = min(
                                 self.repair_timeout_sec,
                                 max(10.0, _remaining_budget_sec() - cleanup_margin_sec),
@@ -1910,20 +2301,26 @@ class CourtJesterCodexAgent(BaseAgent):
                                 failure_mode = FailureMode.AGENT_TIMEOUT
                                 telemetry["agent_error"] = attempt1["error"]
                             elif _remaining_budget_sec() > cleanup_margin_sec:
-                                # Re-verify after repair, prioritizing Round-1 failing files first
+                                # Re-verify after repair, prioritizing Round-1 failing/mutant files first
                                 tv2 = time.monotonic()
-                                _, eligible_round2 = self._detect_changed_files(
-                                    session, cenv, base_env, snapshot
+                                all_changed_round2, eligible_round2 = (
+                                    self._detect_changed_files(
+                                        session, cenv, base_env, snapshot
+                                    )
                                 )
-                                round1_failed_rels = {
+                                round1_priority_rels = {
                                     str(s["relpath"])
                                     for s in round1_summaries
-                                    if s.get("verdict") == "fail" and s.get("relpath")
+                                    if (
+                                        s.get("verdict") == "fail"
+                                        or int(s.get("survived_mutants_count") or 0) > 0
+                                    )
+                                    and s.get("relpath")
                                 }
                                 prioritized_round2 = sorted(
                                     eligible_round2,
                                     key=lambda item: (
-                                        0 if item[0] in round1_failed_rels else 1,
+                                        0 if item[0] in round1_priority_rels else 1,
                                         item[0],
                                     ),
                                 )
@@ -1933,6 +2330,7 @@ class CourtJesterCodexAgent(BaseAgent):
                                     base_env,
                                     snapshot,
                                     eligible_files=prioritized_round2,
+                                    all_changed=all_changed_round2,
                                     round_num=2,
                                     logging_dir=logging_dir,
                                 )
@@ -1951,17 +2349,36 @@ class CourtJesterCodexAgent(BaseAgent):
                                     for s in round2_summaries
                                     if s.get("tool_error") is not None
                                 )
+                                round2_survived = [
+                                    mutant
+                                    for s in round2_summaries
+                                    for mutant in (s.get("survived_mutants") or [])
+                                ]
+                                round2_survived_count = sum(
+                                    int(s.get("survived_mutants_count") or 0)
+                                    for s in round2_summaries
+                                )
                                 telemetry["court_jester_verify_failures_final"] = (
                                     round2_fail_count
                                 )
                                 telemetry["court_jester_blocked_final"] = (
                                     round2_fail_count > 0
                                 )
+                                telemetry["survived_mutants_final"] = round2_survived
+                                telemetry["survived_mutants_count_final"] = (
+                                    round2_survived_count
+                                )
                                 if round2_infra_errors > 0:
                                     telemetry["verify_infra_error"] = True
-                                telemetry["repaired_after_verify_failure"] = (
-                                    round2_fail_count == 0 and round2_infra_errors == 0
-                                )
+                                if repair_trigger == "verify_failure":
+                                    telemetry["repaired_after_verify_failure"] = (
+                                        round2_fail_count == 0 and round2_infra_errors == 0
+                                    )
+                                if repair_trigger == "survived_mutants":
+                                    telemetry["mutants_reduced_after_hardening"] = (
+                                        round2_fail_count == 0
+                                        and round2_survived_count < round1_survived_count
+                                    )
             finally:
                 # CRITICAL SECURITY INVARIANT: unconditionally delete auth & temp artifacts
                 tc = time.monotonic()

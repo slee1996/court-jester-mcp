@@ -2640,3 +2640,70 @@ ERROR tests/test_utils.py::test_uses_mocker
         "{short_excerpt}"
     );
 }
+
+#[test]
+fn unittest_classifier_handles_exit_zero_no_tests_and_loader_errors() {
+    let limits = ExecutionLimits {
+        timeout_seconds: 15.0,
+        memory_mb: 256,
+        runtime_profile: RuntimeProfile::LocalTrusted,
+        network_policy: NetworkPolicy::Deny,
+    };
+    let make_process = |stdout: &str, stderr: &str, code: i32| ExecutionResult {
+        stdout: stdout.into(),
+        stderr: stderr.into(),
+        exit_code: Some(code),
+        timed_out: false,
+        memory_error: false,
+        duration_ms: 10,
+        termination: Some(crate::types::ProcessTermination {
+            kind: crate::types::ProcessTerminationKind::Exited,
+            exit_code: Some(code),
+            signal: None,
+            signal_name: None,
+        }),
+        diagnostics: vec![],
+    };
+
+    // Python <=3.11 unittest exits 0 with "Ran 0 tests" -> must still block.
+    let zero_exit0 = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Unittest),
+        &make_process("", "----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nOK\n", 0),
+        &limits,
+        Some("python3 -m unittest -v tests/test_empty.py"),
+    );
+    assert_eq!(zero_exit0.len(), 1, "{zero_exit0:#?}");
+    assert_eq!(zero_exit0[0].domain, FailureDomain::Environment);
+    assert_eq!(zero_exit0[0].kind, FailureKind::HarnessProtocol);
+    assert_eq!(zero_exit0[0].impact, DiagnosticImpact::Blocking);
+
+    // Passing unittest exits 0 with Ran 1 test -> no diagnostics.
+    let pass = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Unittest),
+        &make_process("", "test_ok (tests.test_calc.CalcChecks.test_ok) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK\n", 0),
+        &limits,
+        Some("python3 -m unittest -v tests/test_calc.py"),
+    );
+    assert!(pass.is_empty(), "{pass:#?}");
+
+    // Syntax error traceback during unittest loading -> Environment / ModuleLoad / Blocking.
+    let syntax = super::harness_diagnostics_with_command(
+        Some(TestAdapter::Unittest),
+        &make_process(
+            "",
+            "Traceback (most recent call last):\n  File \"/usr/lib/python3.12/unittest/loader.py\", line 137, in loadTestsFromName\n    module = __import__(module_name)\n  File \"tests/test_bad.py\", line 4\n    return (\n           ^\nSyntaxError: '(' was never closed\n",
+            1,
+        ),
+        &limits,
+        Some("python3 -m unittest -v tests/test_bad.py"),
+    );
+    assert!(
+        syntax.iter().any(|d| {
+            d.domain == FailureDomain::Environment
+                && d.kind == FailureKind::ModuleLoad
+                && d.impact == DiagnosticImpact::Blocking
+                && d.message.contains("SyntaxError")
+        }),
+        "{syntax:#?}"
+    );
+}

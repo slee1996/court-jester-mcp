@@ -60,9 +60,10 @@ pub fn build_instrumentation_overlay_for_runtime(
         };
     }
     let (mode, supported, reason) = match (language, runtime) {
-        (Language::Python, HarnessRuntime::Python | HarnessRuntime::Pytest) => {
-            (InstrumentationMode::PythonSitecustomize, true, None)
-        }
+        (
+            Language::Python,
+            HarnessRuntime::Python | HarnessRuntime::Pytest | HarnessRuntime::Unittest,
+        ) => (InstrumentationMode::PythonSitecustomize, true, None),
         (Language::Python, _) => (
             InstrumentationMode::Unsupported,
             false,

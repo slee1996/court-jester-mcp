@@ -536,3 +536,229 @@ fn owned_helpers_shadow_runner_cached_names_without_cross_tree_contamination() {
     assert_eq!(output.status.code(), Some(1), "{fault}");
     assert_eq!(fault["failure"]["admission"], "in_domain");
 }
+
+#[test]
+fn must_raise_catches_silent_return_omission_bug_and_passes_when_fixed() {
+    let project = tempfile::tempdir().unwrap();
+    // Mimics a real omission bug where malformed input silently returns a
+    // non-JSON-encodable object (re.Pattern) instead of raising SystemExit.
+    std::fs::write(
+        project.path().join("library.py"),
+        "import re\ndef compile_regex_csv(value):\n    return [re.compile('ok')]\n",
+    )
+    .unwrap();
+    write_contract(
+        project.path(),
+        json!([{
+            "path": "compile_regex_csv",
+            "domains": [{"type": "string", "alphabet": "([a-z", "min_size": 1, "max_size": 12}],
+            "examples": [{"args": ["(unclosed"]}],
+            "oracle": {"kind": "must_raise", "exception_types": ["SystemExit"]}
+        }]),
+    );
+    let (output, report) = invoke(project.path(), "run", &["--max-calls", "16"]);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert_eq!(report["verdict"], "fail");
+    assert_eq!(report["failure"]["oracle"], "must_raise");
+    assert_eq!(report["failure"]["expected"], "raises SystemExit");
+    assert!(report["failure"]["actual"]["value"].is_string(), "{report}");
+    assert!(
+        report["failure"]["reason"]
+            .as_str()
+            .unwrap_or("")
+            .contains("did not raise expected SystemExit"),
+        "{report}"
+    );
+    // Generated-domain search without explicit examples also catches the omission bug
+    // and minimizes the counterexample within the admitted domain.
+    write_contract(
+        project.path(),
+        json!([{
+            "path": "compile_regex_csv",
+            "domains": [{"type": "string", "alphabet": "([", "min_size": 1, "max_size": 6}],
+            "oracle": {"kind": "must_raise", "exception_types": ["SystemExit"]}
+        }]),
+    );
+    let (output, generated_fault) = invoke(project.path(), "run", &["--max-calls", "16"]);
+    assert_eq!(output.status.code(), Some(1), "{generated_fault}");
+    assert_eq!(generated_fault["failure"]["oracle"], "must_raise");
+    assert_eq!(generated_fault["failure"]["minimized"], true);
+    assert_eq!(
+        generated_fault["failure"]["args"][0]
+            .as_str()
+            .unwrap()
+            .len(),
+        1
+    );
+    // Fixing the omission bug to raise SystemExit passes across the full negative domain.
+    std::fs::write(
+        project.path().join("library.py"),
+        concat!(
+            "import re\n",
+            "def compile_regex_csv(value):\n",
+            "    try:\n",
+            "        return [re.compile(value)]\n",
+            "    except re.error as err:\n",
+            "        raise SystemExit(f'invalid regex: {err}')\n",
+        ),
+    )
+    .unwrap();
+    let (output, fixed) = invoke(project.path(), "run", &["--max-calls", "16"]);
+    assert_eq!(output.status.code(), Some(0), "{fixed}");
+    assert_eq!(fixed["verdict"], "pass");
+    assert_eq!(fixed["evaluated_oracles"], 16);
+}
+
+#[test]
+fn must_raise_validates_subclass_inheritance_wrong_type_match_and_invalid_specs() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("library.py"),
+        concat!(
+            "import argparse\n",
+            "class CustomParseError(ValueError):\n",
+            "    pass\n",
+            "def parse_value(raw):\n",
+            "    if raw == 'arg':\n",
+            "        raise argparse.ArgumentTypeError('bad flag syntax')\n",
+            "    if raw == 'custom':\n",
+            "        raise CustomParseError('bad custom token')\n",
+            "    if raw == 'wrong':\n",
+            "        raise KeyError('unexpected key')\n",
+            "    return raw\n",
+        ),
+    )
+    .unwrap();
+    // Subclass inheritance (CustomParseError -> ValueError -> Exception) and class name matching
+    // (ArgumentTypeError / argparse.ArgumentTypeError) with regex match all pass.
+    write_contract(
+        project.path(),
+        json!([{
+            "path": "parse_value",
+            "domains": [{"type": "enum", "values": ["arg", "custom"]}],
+            "oracle": {
+                "kind": "must_raise",
+                "exception_types": ["ArgumentTypeError", "Exception"],
+                "match": "bad (flag|custom)"
+            }
+        }]),
+    );
+    let (output, pass_report) = invoke(project.path(), "run", &["--max-calls", "8"]);
+    assert_eq!(output.status.code(), Some(0), "{pass_report}");
+    assert_eq!(pass_report["verdict"], "pass");
+
+    // Wrong exception type fails with clear expected-vs-actual diagnostics.
+    write_contract(
+        project.path(),
+        json!([{
+            "path": "parse_value",
+            "domains": [{"type": "enum", "values": ["wrong"]}],
+            "oracle": {"kind": "must_raise", "exception_types": ["ValueError"]}
+        }]),
+    );
+    let (output, wrong_type) = invoke(project.path(), "run", &["--max-calls", "4"]);
+    assert_eq!(output.status.code(), Some(1), "{wrong_type}");
+    assert_eq!(wrong_type["failure"]["oracle"], "must_raise");
+    assert_eq!(wrong_type["failure"]["expected"], "raises ValueError");
+    assert_eq!(wrong_type["failure"]["actual"]["error"]["type"], "KeyError");
+    assert!(
+        wrong_type["failure"]["reason"]
+            .as_str()
+            .unwrap_or("")
+            .contains("raised KeyError instead of expected ValueError"),
+        "{wrong_type}"
+    );
+
+    // Matching exception type whose message fails `match` regex fails crisply.
+    write_contract(
+        project.path(),
+        json!([{
+            "path": "parse_value",
+            "domains": [{"type": "enum", "values": ["custom"]}],
+            "oracle": {
+                "kind": "must_raise",
+                "exception_types": ["ValueError"],
+                "match": "unterminated regex"
+            }
+        }]),
+    );
+    let (output, wrong_match) = invoke(project.path(), "run", &["--max-calls", "4"]);
+    assert_eq!(output.status.code(), Some(1), "{wrong_match}");
+    assert_eq!(wrong_match["failure"]["oracle"], "must_raise");
+    assert!(
+        wrong_match["failure"]["reason"]
+            .as_str()
+            .unwrap_or("")
+            .contains("did not match"),
+        "{wrong_match}"
+    );
+
+    // Invalid regex or empty exception_types is rejected as inconclusive, never a bug.
+    write_contract(
+        project.path(),
+        json!([{
+            "path": "parse_value",
+            "domains": [{"type": "enum", "values": ["custom"]}],
+            "oracle": {"kind": "must_raise", "exception_types": ["ValueError"], "match": "[unclosed"}
+        }]),
+    );
+    let (output, bad_regex) = invoke(project.path(), "run", &["--max-calls", "4"]);
+    assert_eq!(output.status.code(), Some(3), "{bad_regex}");
+    assert_eq!(bad_regex["verdict"], "inconclusive");
+    assert!(
+        bad_regex["reason"]
+            .as_str()
+            .unwrap_or("")
+            .contains("invalid must_raise match regex"),
+        "{bad_regex}"
+    );
+
+    write_contract(
+        project.path(),
+        json!([{
+            "path": "parse_value",
+            "domains": [{"type": "enum", "values": ["custom"]}],
+            "oracle": {"kind": "must_raise", "exception_types": []}
+        }]),
+    );
+    let (output, empty_types) = invoke(project.path(), "run", &["--max-calls", "4"]);
+    assert_eq!(output.status.code(), Some(3), "{empty_types}");
+    assert_eq!(empty_types["verdict"], "inconclusive");
+}
+
+#[test]
+fn examples_oracle_supports_per_example_raises_alongside_value_examples() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("library.py"),
+        "def parse_port(raw):\n    return int(raw) if raw.isdigit() else 0\n",
+    )
+    .unwrap();
+    write_contract(
+        project.path(),
+        json!([{
+            "path": "parse_port",
+            "domains": [{"type": "string", "min_size": 1, "max_size": 16}],
+            "examples": [
+                {"args": ["8080"], "expected": {"value": 8080}},
+                {"args": ["not-a-port"], "expected": {"raises": {"exception_types": ["ValueError"], "match": "invalid port"}}}
+            ],
+            "oracle": {"kind": "examples"}
+        }]),
+    );
+    let (output, buggy) = invoke(project.path(), "run", &["--max-calls", "10"]);
+    assert_eq!(output.status.code(), Some(1), "{buggy}");
+    assert_eq!(buggy["failure"]["oracle"], "must_raise");
+    assert_eq!(buggy["failure"]["args"], json!(["not-a-port"]));
+    assert_eq!(buggy["failure"]["actual"], json!({"value": 0}));
+
+    std::fs::write(
+        project.path().join("library.py"),
+        "def parse_port(raw):\n    if not raw.isdigit():\n        raise ValueError(f'invalid port: {raw}')\n    return int(raw)\n",
+    )
+    .unwrap();
+    let (output, fixed) = invoke(project.path(), "run", &["--max-calls", "10"]);
+    assert_eq!(output.status.code(), Some(0), "{fixed}");
+    assert_eq!(fixed["verdict"], "pass");
+    assert!(fixed["evaluated_oracles"].as_u64().unwrap() >= 2);
+}

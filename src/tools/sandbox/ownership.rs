@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use crate::types::{ExecutionContext, RuntimeProfile, SourceContext};
+use crate::types::{ExecutionContext, Language, RuntimeProfile, SourceContext};
 
 pub struct OwnedWorkspace {
     directory: Arc<tempfile::TempDir>,
@@ -61,6 +61,18 @@ impl OwnedWorkspace {
                 context.materialization_source_root.as_deref(),
             )?
             .dependency_object_paths;
+            if context.target_source.language == Language::Python {
+                preserve_python_ancestor_test_files(
+                    &context.workspace_root,
+                    &root,
+                    context.materialization_source_root.as_deref(),
+                    context
+                        .test_source
+                        .as_ref()
+                        .and_then(|source| source.source_file.as_deref()),
+                    context.target_source.source_file.as_deref(),
+                )?;
+            }
         }
         let original = std::fs::canonicalize(&context.workspace_root)
             .map_err(|error| format!("failed to resolve source workspace: {error}"))?;
@@ -307,6 +319,98 @@ pub fn write_owned_file(root: &Path, relative: &Path, contents: &[u8]) -> Result
     file.persist(&destination)
         .map_err(|error| format!("failed to install owned file: {error}"))?;
     Ok(destination)
+}
+
+/// Explicitly retain ancestor `conftest.py`, parent package `__init__.py`, and
+/// pytest/Python project config files along Python test/target paths within the
+/// declared workspace root so owned snapshots never lose fixture or package context.
+fn preserve_python_ancestor_test_files(
+    workspace_root: &Path,
+    owned_root: &Path,
+    trusted_source: Option<&Path>,
+    test_source: Option<&Path>,
+    target_source: Option<&Path>,
+) -> Result<(), String> {
+    const PRESERVED_FILENAMES: &[&str] = &[
+        "conftest.py",
+        "__init__.py",
+        "pytest.ini",
+        "pyproject.toml",
+        "setup.cfg",
+        "tox.ini",
+    ];
+    let canonical_root = std::fs::canonicalize(workspace_root)
+        .map_err(|error| format!("failed to resolve Python snapshot root: {error}"))?;
+    let canonical_trusted = trusted_source
+        .map(std::fs::canonicalize)
+        .transpose()
+        .map_err(|error| format!("failed to resolve trusted Python snapshot root: {error}"))?;
+    let mut visited = std::collections::HashSet::new();
+    for source in [test_source, target_source].into_iter().flatten() {
+        let Some(start) = source.parent() else {
+            continue;
+        };
+        let resolved_start = std::fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
+        if !resolved_start.starts_with(&canonical_root) {
+            continue;
+        }
+        for ancestor in resolved_start.ancestors() {
+            if !ancestor.starts_with(&canonical_root) {
+                break;
+            }
+            if !visited.insert(ancestor.to_path_buf()) {
+                if ancestor == canonical_root {
+                    break;
+                }
+                continue;
+            }
+            let Ok(relative_dir) = ancestor.strip_prefix(&canonical_root) else {
+                break;
+            };
+            for filename in PRESERVED_FILENAMES {
+                let candidate = ancestor.join(filename);
+                if !candidate.is_file() {
+                    continue;
+                }
+                let resolved_file = std::fs::canonicalize(&candidate).map_err(|error| {
+                    format!(
+                        "failed to resolve Python ancestor file '{}': {error}",
+                        candidate.display()
+                    )
+                })?;
+                if !super::materialization_path_is_allowed(
+                    &resolved_file,
+                    &canonical_root,
+                    canonical_trusted.as_deref(),
+                ) {
+                    return Err(format!(
+                        "Python ancestor file symlink escapes declared roots: {}",
+                        candidate.display()
+                    ));
+                }
+                let relative_file = if relative_dir.as_os_str().is_empty() {
+                    PathBuf::from(filename)
+                } else {
+                    relative_dir.join(filename)
+                };
+                let destination = owned_root.join(&relative_file);
+                if destination.exists() {
+                    continue;
+                }
+                let bytes = std::fs::read(&resolved_file).map_err(|error| {
+                    format!(
+                        "failed to read Python ancestor file '{}': {error}",
+                        candidate.display()
+                    )
+                })?;
+                write_owned_file(owned_root, &relative_file, &bytes)?;
+            }
+            if ancestor == canonical_root {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Materialize source and dependency files without retaining external write

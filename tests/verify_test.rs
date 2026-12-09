@@ -11904,3 +11904,264 @@ async fn python_diff_editing_module_regex_binding_verifies_referencing_function(
     );
     assert_eq!(report.summary.findings.total, 0, "{report:#?}");
 }
+
+#[tokio::test]
+async fn python_sibling_test_kwargs_and_constants_seed_untyped_function_and_catch_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let src_dir = dir.path().join("pkg");
+    let tests_dir = dir.path().join("tests");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::create_dir_all(&tests_dir).unwrap();
+    std::fs::write(src_dir.join("__init__.py"), "").unwrap();
+
+    let source_path = src_dir.join("url_helper.py");
+    let test_path = tests_dir.join("test_url_helper.py");
+    let test_code = concat!(
+        "from pkg.url_helper import build_endpoint\n",
+        "\n",
+        "BASE_URL = 'http://user:pass@host/api/'\n",
+        "\n",
+        "def check_endpoint_with_kwargs_and_constants():\n",
+        "    scheme = 'https'\n",
+        "    assert build_endpoint(url=BASE_URL, default_scheme=scheme, strip_slash=True)\n",
+        "    assert build_endpoint(url=BASE_URL, port=8080, strip_slash=True)\n",
+        "    with raises(ValueError):\n",
+        "        build_endpoint(url=None, default_scheme=scheme)\n",
+        "\n",
+        "def helper_with_shadow(BASE_URL):\n",
+        "    return build_endpoint(url=BASE_URL)\n",
+    );
+    std::fs::write(&test_path, test_code).unwrap();
+
+    // 1. Genuinely untyped multi-arg function: without kwargs+constant seed harvesting it
+    // would be skipped_unsupported_type; with harvesting it runs checked_direct and catches IndexError.
+    let buggy_code = concat!(
+        "def build_endpoint(url, default_scheme='http', port=80, *, strip_slash=False):\n",
+        "    if url[0] == '/':\n",
+        "        url = f'{default_scheme}://localhost:{port}{url}'\n",
+        "    return url.rstrip('/') if strip_slash else url\n",
+    );
+    std::fs::write(&source_path, buggy_code).unwrap();
+
+    let mut opts = default_opts(None);
+    opts.auto_seed = true;
+    opts.project_dir = dir.path().to_str();
+    opts.source_file = source_path.to_str();
+    let buggy_report = verify(buggy_code, &Language::Python, opts).await;
+    let coverage = buggy_report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "coverage")
+        .and_then(|stage| stage.detail.as_ref())
+        .expect("coverage detail");
+    assert!(
+        coverage["seed_input_count"].as_u64().unwrap_or(0) >= 2,
+        "expected harvested kwargs+constant seed inputs: {coverage:#?}"
+    );
+    let plan_inputs = coverage["verification_plan"]["inputs"]
+        .as_array()
+        .expect("verification_plan.inputs");
+    assert!(
+        plan_inputs.iter().any(|input| {
+            input["arguments"]["positional"]
+                .as_array()
+                .is_some_and(|pos| {
+                    pos.len() == 2
+                        && pos[0]["expression"].as_str() == Some("'http://user:pass@host/api/'")
+                        && pos[1]["expression"].as_str() == Some("'https'")
+                })
+                && input["arguments"]["named"]["strip_slash"]["expression"].as_str() == Some("True")
+        }),
+        "expected resolved module/local constants + kwonly strip_slash: {plan_inputs:#?}"
+    );
+    assert!(
+        plan_inputs.iter().any(|input| {
+            input["arguments"]["positional"]
+                .as_array()
+                .is_some_and(|pos| {
+                    pos.len() == 3
+                        && pos[0]["expression"].as_str() == Some("'http://user:pass@host/api/'")
+                        && pos[1]["expression"].as_str() == Some("'http'")
+                        && pos[2]["expression"].as_str() == Some("8080")
+                })
+                && input["arguments"]["named"]["strip_slash"]["expression"].as_str()
+                    == Some("True")
+        }),
+        "expected unspecified intervening optional default_scheme filled from literal default: {plan_inputs:#?}"
+    );
+    assert!(
+        !plan_inputs.iter().any(|input| {
+            input["arguments"]["positional"]
+                .as_array()
+                .is_some_and(|pos| {
+                    pos.first().and_then(|v| v["expression"].as_str()) == Some("None")
+                })
+        }),
+        "calls inside raises block must not be harvested as positive seeds: {plan_inputs:#?}"
+    );
+    let entry = coverage["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["function"] == "build_endpoint")
+        .expect("build_endpoint coverage entry");
+    assert_eq!(
+        entry["status"].as_str(),
+        Some("checked_direct"),
+        "kwargs+constant seeds must promote untyped function to checked_direct: {buggy_report:#?}"
+    );
+    let execute_findings = buggy_report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "execute")
+        .and_then(|stage| stage.detail.as_ref())
+        .and_then(|detail| detail["findings"].as_array())
+        .expect("execute findings");
+    assert!(
+        execute_findings.iter().any(|finding| {
+            finding["severity"].as_str() == Some("crash")
+                && finding["error_type"].as_str() == Some("IndexError")
+        }),
+        "expected IndexError crash finding from harvested seed fuzzing: {execute_findings:#?}"
+    );
+
+    // 2. Clean fixed function: handles empty string cleanly with 0 findings / 0 false positives.
+    let clean_code = concat!(
+        "def build_endpoint(url, default_scheme='http', port=80, *, strip_slash=False):\n",
+        "    if url.startswith('/'):\n",
+        "        url = f'{default_scheme}://localhost:{port}{url}'\n",
+        "    return url.rstrip('/') if strip_slash else url\n",
+    );
+    std::fs::write(&source_path, clean_code).unwrap();
+    let mut clean_opts = default_opts(None);
+    clean_opts.auto_seed = true;
+    clean_opts.project_dir = dir.path().to_str();
+    clean_opts.source_file = source_path.to_str();
+    let clean_report = verify(clean_code, &Language::Python, clean_opts).await;
+    assert_eq!(
+        clean_report.summary.findings.total, 0,
+        "clean function must have 0 false positives: {clean_report:#?}"
+    );
+    assert_eq!(
+        clean_report.verdict,
+        VerificationVerdict::Pass,
+        "{clean_report:#?}"
+    );
+}
+
+#[tokio::test]
+async fn python_sibling_test_literal_constructor_receiver_harvests_and_fuzzes_method() {
+    let dir = tempfile::tempdir().unwrap();
+    let src_dir = dir.path().join("pkg");
+    let tests_dir = dir.path().join("tests");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::create_dir_all(&tests_dir).unwrap();
+    std::fs::write(src_dir.join("__init__.py"), "").unwrap();
+
+    let source_path = src_dir.join("tokenizer.py");
+    let test_path = tests_dir.join("test_tokenizer.py");
+    let test_code = concat!(
+        "import unittest\n",
+        "from pkg.tokenizer import Splitter\n",
+        "\n",
+        "DELIM = ':'\n",
+        "\n",
+        "class SplitterChecks(unittest.TestCase):\n",
+        "    def test_splitter_methods(self):\n",
+        "        self.assertEqual(Splitter(DELIM, limit=2).split_second('a:b:c'), 'b')\n",
+        "        sp = Splitter(DELIM)\n",
+        "        self.assertEqual(sp.split_second('x:y'), 'y')\n",
+    );
+    std::fs::write(&test_path, test_code).unwrap();
+
+    // 1. Buggy method: happy-path sibling unittest passes, while Court Jester harvests
+    // the literal constructor receiver Splitter(':', limit=2).split_second and catches IndexError.
+    let buggy_code = concat!(
+        "class Splitter:\n",
+        "    def __init__(self, sep, limit=0):\n",
+        "        self.sep = sep\n",
+        "        self.limit = limit\n",
+        "\n",
+        "    def split_second(self, text):\n",
+        "        if not isinstance(text, str):\n",
+        "            raise TypeError('text must be str')\n",
+        "        return text.split(self.sep)[1]\n",
+    );
+    std::fs::write(&source_path, buggy_code).unwrap();
+
+    let mut opts = default_opts(None);
+    opts.auto_seed = true;
+    opts.project_dir = dir.path().to_str();
+    opts.source_file = source_path.to_str();
+    let buggy_report = verify(buggy_code, &Language::Python, opts).await;
+    let test_stage = buggy_report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "test")
+        .expect("auto-discovered unittest stage");
+    assert_eq!(test_stage.status, StageStatus::Passed, "{buggy_report:#?}");
+    let coverage = buggy_report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "coverage")
+        .and_then(|stage| stage.detail.as_ref())
+        .expect("coverage detail");
+    assert!(
+        coverage["seed_input_count"].as_u64().unwrap_or(0) >= 1,
+        "expected harvested constructor-receiver seed input: {coverage:#?}"
+    );
+    let entry = coverage["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["function"] == "Splitter.split_second")
+        .expect("Splitter.split_second coverage entry");
+    assert_eq!(
+        entry["status"].as_str(),
+        Some("checked_direct"),
+        "literal constructor receiver must promote Splitter.split_second to checked_direct: {buggy_report:#?}"
+    );
+    let execute_findings = buggy_report
+        .stages
+        .iter()
+        .find(|stage| stage.name == "execute")
+        .and_then(|stage| stage.detail.as_ref())
+        .and_then(|detail| detail["findings"].as_array())
+        .expect("execute findings");
+    assert!(
+        execute_findings.iter().any(|finding| {
+            finding["severity"].as_str() == Some("crash")
+                && finding["error_type"].as_str() == Some("IndexError")
+        }),
+        "expected IndexError crash finding on Splitter.split_second: {execute_findings:#?}"
+    );
+
+    // 2. Clean fixed method: returns '' when separator is absent -> 0 findings / 0 false positives.
+    let clean_code = concat!(
+        "class Splitter:\n",
+        "    def __init__(self, sep, limit=0):\n",
+        "        self.sep = sep\n",
+        "        self.limit = limit\n",
+        "\n",
+        "    def split_second(self, text):\n",
+        "        if not isinstance(text, str):\n",
+        "            raise TypeError('text must be str')\n",
+        "        parts = text.split(self.sep)\n",
+        "        return parts[1] if len(parts) > 1 else ''\n",
+    );
+    std::fs::write(&source_path, clean_code).unwrap();
+    let mut clean_opts = default_opts(None);
+    clean_opts.auto_seed = true;
+    clean_opts.project_dir = dir.path().to_str();
+    clean_opts.source_file = source_path.to_str();
+    let clean_report = verify(clean_code, &Language::Python, clean_opts).await;
+    assert_eq!(
+        clean_report.summary.findings.total, 0,
+        "clean method must have 0 false positives: {clean_report:#?}"
+    );
+    assert_eq!(
+        clean_report.verdict,
+        VerificationVerdict::Pass,
+        "{clean_report:#?}"
+    );
+}

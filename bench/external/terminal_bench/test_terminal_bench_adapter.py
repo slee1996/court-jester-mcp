@@ -25,9 +25,13 @@ from bench.external.terminal_bench.cj_codex_agent import (
     _parse_codex_jsonl_usage,
     _redact_secrets,
     _summarize_verify_report,
+    extract_survived_mutants,
     is_eligible_source_file,
+    is_workspace_test_file,
     normalize_arch,
+    select_changed_test_file_for_source,
 )
+from bench.feedback import format_test_quality_feedback
 from bench.external.terminal_bench.collect_results import (
     _extract_attempt_index,
     classify_failure_category,
@@ -1727,6 +1731,265 @@ class TestSecurityAndEdgeCases(unittest.TestCase):
             self.assertEqual(kw["repair_timeout_sec"], "240.5")
             self.assertEqual(kw["verify_timeout_sec"], "0.5")
 
+
+class TestOptInTestQualityMutantLoop(unittest.TestCase):
+    def _report_with_mutants(self, *, survived: int, killed: int = 1) -> dict[str, Any]:
+        mutants: list[dict[str, Any]] = []
+        for idx in range(survived):
+            mutants.append(
+                {
+                    "mutation": {
+                        "id": f"m_surv_{idx}",
+                        "function": "parse_rate",
+                        "line": 14 + idx,
+                        "operator": "comparison_boundary",
+                        "original": "<",
+                        "replacement": "<=",
+                        "witness": "boundary where left == right",
+                    },
+                    "outcome": "survived",
+                    "reason": "test passed after changing `<` to `<=`; exercise the boundary where left == right",
+                    "entered_mutated_surface": True,
+                    "test_status": "passed",
+                }
+            )
+        for idx in range(killed):
+            mutants.append(
+                {
+                    "mutation": {
+                        "id": f"m_kill_{idx}",
+                        "function": "parse_rate",
+                        "line": 10 + idx,
+                        "operator": "return_constant",
+                        "original": "return rate",
+                        "replacement": "return 0",
+                        "witness": "non-zero return value",
+                    },
+                    "outcome": "killed",
+                    "reason": "authoritative test failed after entering the mutated surface",
+                    "entered_mutated_surface": True,
+                    "test_status": "failed",
+                }
+            )
+        return {
+            "schema_version": 3,
+            "verdict": "pass",
+            "strength": "authoritative_tests",
+            "summary": {"passed": True},
+            "stages": [
+                {"name": "parse", "status": "passed", "duration_ms": 3},
+                {"name": "test", "status": "passed", "duration_ms": 25, "detail": {}},
+                {
+                    "name": "test_quality",
+                    "status": "advisory" if survived > 0 else "passed",
+                    "duration_ms": 40,
+                    "detail": {
+                        "experimental": False,
+                        "mode": "advisory",
+                        "max_mutants": 4,
+                        "baseline_eligible": True,
+                        "counts": {
+                            "planned": survived + killed,
+                            "killed": killed,
+                            "survived": survived,
+                            "invalid": 0,
+                            "blocked": 0,
+                            "no_coverage": 0,
+                        },
+                        "mutants": mutants,
+                    },
+                },
+            ],
+        }
+
+    def test_test_quality_kwargs_parsing_and_test_file_discovery(self) -> None:
+        default_agent = CourtJesterCodexAgent(policy="repair-loop")
+        self.assertEqual(default_agent.test_quality_mutants, 0)
+        self.assertFalse(default_agent.repair_on_survived_mutants)
+
+        enabled_agent = CourtJesterCodexAgent(
+            policy="repair-loop",
+            test_quality_mutants="4",
+            repair_on_survived_mutants="true",
+        )
+        self.assertEqual(enabled_agent.test_quality_mutants, 4)
+        self.assertTrue(enabled_agent.repair_on_survived_mutants)
+
+        with self.assertRaises(ValueError):
+            CourtJesterCodexAgent(policy="repair-loop", test_quality_mutants="-1")
+        with self.assertRaises(ValueError):
+            CourtJesterCodexAgent(policy="repair-loop", test_quality_mutants=True)
+        with self.assertRaises(ValueError):
+            CourtJesterCodexAgent(
+                policy="repair-loop", repair_on_survived_mutants="maybe"
+            )
+
+        # Workspace test-file filter strictly rejects /tests and external paths
+        self.assertTrue(is_workspace_test_file("tests/test_rate.py", "python"))
+        self.assertTrue(is_workspace_test_file("src/rate_test.py", "python"))
+        self.assertFalse(is_workspace_test_file("/tests/test_rate.py", "python"))
+        self.assertFalse(is_workspace_test_file("../tests/test_rate.py", "python"))
+        self.assertFalse(is_workspace_test_file("tests/conftest.py", "python"))
+        self.assertFalse(is_workspace_test_file("tests/__init__.py", "python"))
+
+        # Changed test selection picks matching modified test file inside workdir
+        self.assertEqual(
+            select_changed_test_file_for_source(
+                "src/rate.py",
+                "python",
+                ["src/rate.py", "tests/test_other.py", "tests/test_rate.py", "/tests/test_rate.py"],
+            ),
+            "tests/test_rate.py",
+        )
+
+        # run_pilot _build_agent_kwargs omits opt-in flags by default and includes them when enabled
+        kw_off = dict(
+            _build_agent_kwargs(
+                policy="repair-loop",
+                model_name="gpt-6.1-sol",
+                reasoning_effort="low",
+                cj_bin_dir="/tmp/cj",
+                codex_bin_dir="/tmp/codex",
+                auth_path="/tmp/auth.json",
+                attempt0_timeout_sec=360.0,
+                repair_timeout_sec=240.0,
+                verify_timeout_sec=45.0,
+                max_verify_files=5,
+                allow_musl_fallback=True,
+            )
+        )
+        self.assertNotIn("test_quality_mutants", kw_off)
+        self.assertNotIn("repair_on_survived_mutants", kw_off)
+
+        kw_on = dict(
+            _build_agent_kwargs(
+                policy="repair-loop",
+                model_name="gpt-6.1-sol",
+                reasoning_effort="low",
+                cj_bin_dir="/tmp/cj",
+                codex_bin_dir="/tmp/codex",
+                auth_path="/tmp/auth.json",
+                attempt0_timeout_sec=360.0,
+                repair_timeout_sec=240.0,
+                verify_timeout_sec=45.0,
+                max_verify_files=5,
+                allow_musl_fallback=True,
+                test_quality_mutants=4,
+                repair_on_survived_mutants=True,
+            )
+        )
+        self.assertEqual(kw_on["test_quality_mutants"], "4")
+        self.assertEqual(kw_on["repair_on_survived_mutants"], "True")
+
+    def test_survived_mutants_recorded_without_repair_when_repair_flag_false(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cj_dir, codex_dir, auth_path = _create_fake_host_bins(root)
+            log_dir = root / "agent-logs"
+
+            container = _FakeContainer(
+                changed_git_files=["src/rate.py", "tests/test_rate.py"],
+                verify_reports=[self._report_with_mutants(survived=2, killed=1)],
+            )
+            session = _FakeSession(container)
+            agent = CourtJesterCodexAgent(
+                policy="repair-loop",
+                cj_bin_dir=cj_dir,
+                codex_bin_dir=codex_dir,
+                auth_path=auth_path,
+                test_quality_mutants=4,
+                repair_on_survived_mutants=False,
+            )
+            agent.perform_task("Fix parse_rate", session, logging_dir=log_dir)
+
+            # Verify CLI received --test-file inside workdir and --test-quality 4
+            verify_cmds = [
+                cmd
+                for cmd, _ in container.calls
+                if "/usr/local/bin/court-jester" in cmd and "verify" in cmd
+            ]
+            self.assertEqual(len(verify_cmds), 1)
+            self.assertIn("--test-file", verify_cmds[0])
+            self.assertEqual(
+                verify_cmds[0][verify_cmds[0].index("--test-file") + 1],
+                "/testbed/tests/test_rate.py",
+            )
+            self.assertIn("--test-quality", verify_cmds[0])
+            self.assertEqual(
+                verify_cmds[0][verify_cmds[0].index("--test-quality") + 1], "4"
+            )
+            # With repair_on_survived_mutants=False, Codex only runs once (no hardening pass)
+            self.assertEqual(container.codex_call_count, 1)
+
+            telemetry = json.loads((log_dir / "cj_telemetry.json").read_text(encoding="utf-8"))
+            self.assertEqual(telemetry["test_quality_mutants"], 4)
+            self.assertFalse(telemetry["repair_on_survived_mutants"])
+            self.assertEqual(telemetry["survived_mutants_count"], 2)
+            self.assertEqual(len(telemetry["survived_mutants"]), 2)
+            self.assertEqual(telemetry["survived_mutants"][0]["function"], "parse_rate")
+            self.assertEqual(telemetry["survived_mutants"][0]["test_file"], "tests/test_rate.py")
+            self.assertIsNone(telemetry["repair_trigger"])
+
+    def test_repair_on_survived_mutants_triggers_targeted_hardening_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cj_dir, codex_dir, auth_path = _create_fake_host_bins(root)
+            log_dir = root / "agent-logs"
+
+            round1_report = self._report_with_mutants(survived=2, killed=1)
+            round2_report = self._report_with_mutants(survived=0, killed=3)
+            container = _FakeContainer(
+                changed_git_files=["src/rate.py", "tests/test_rate.py"],
+                verify_reports=[round1_report, round2_report],
+                codex_outcomes=[
+                    (0, '{"type":"turn.completed","usage":{"input_tokens":300,"output_tokens":70}}\n', ""),
+                    (0, '{"type":"turn.completed","usage":{"input_tokens":250,"output_tokens":60}}\n', ""),
+                ],
+            )
+            session = _FakeSession(container)
+            agent = CourtJesterCodexAgent(
+                policy="repair-loop",
+                cj_bin_dir=cj_dir,
+                codex_bin_dir=codex_dir,
+                auth_path=auth_path,
+                test_quality_mutants=4,
+                repair_on_survived_mutants=True,
+            )
+            res = agent.perform_task("Fix parse_rate", session, logging_dir=log_dir)
+
+            self.assertEqual(res.failure_mode, FailureMode.NONE)
+            self.assertEqual(container.codex_call_count, 2)
+            self.assertEqual(container.verify_call_count, 2)
+
+            codex_cmds = [
+                cmd
+                for cmd, _ in container.calls
+                if "/usr/local/bin/codex" in cmd and "exec" in cmd
+            ]
+            hardening_prompt = codex_cmds[1][-1]
+            self.assertIn("test-quality mutation feedback", hardening_prompt)
+            self.assertIn("parse_rate", hardening_prompt)
+            self.assertIn("`<` -> `<=`", hardening_prompt)
+            self.assertIn("boundary where left == right", hardening_prompt)
+
+            telemetry = json.loads((log_dir / "cj_telemetry.json").read_text(encoding="utf-8"))
+            self.assertEqual(telemetry["repair_trigger"], "survived_mutants")
+            self.assertEqual(telemetry["court_jester_repair_attempts"], 1)
+            self.assertEqual(telemetry["survived_mutants_count"], 2)
+            self.assertEqual(telemetry["survived_mutants_count_final"], 0)
+            self.assertTrue(telemetry["mutants_reduced_after_hardening"])
+            self.assertFalse(telemetry["court_jester_blocked_final"])
+
+            # Direct helper sanity check
+            counts, survived = extract_survived_mutants(round1_report, relpath="src/rate.py")
+            self.assertEqual(counts["survived"], 2)
+            self.assertEqual(len(survived), 2)
+            formatted = format_test_quality_feedback(
+                [{"path": "/testbed/src/rate.py", "test_file": "/testbed/tests/test_rate.py", "response": round1_report}],
+                workspace=Path("/testbed"),
+            )
+            self.assertIn("File: src/rate.py (test: tests/test_rate.py)", formatted)
+            self.assertIn("Survived mutant in parse_rate (line 14, comparison_boundary)", formatted)
 
 
 if __name__ == "__main__":
