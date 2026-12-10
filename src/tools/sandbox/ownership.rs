@@ -162,7 +162,36 @@ impl OwnedWorkspace {
                 .insert(0, mapped.target_package_root.clone());
         }
         if !mapped.dependency_roots.contains(&root) {
-            mapped.dependency_roots.push(root);
+            mapped.dependency_roots.push(root.clone());
+        }
+        // Preserve Python src/ and lib/ package layouts inside the owned workspace so
+        // PYTHONPATH resolves the owned/instrumented/mutated package ahead of any
+        // ambient editable install (.egg-link / .pth) pointing to the caller's tree.
+        if mapped.target_source.language == crate::types::Language::Python {
+            let mut python_layout_roots: Vec<PathBuf> = Vec::new();
+            if let Some(parent) = mapped
+                .target_source
+                .source_file
+                .as_deref()
+                .and_then(Path::parent)
+            {
+                if let Some((pkg_parent, _)) =
+                    super::instrumentation::find_python_package_root(parent)
+                {
+                    if pkg_parent.starts_with(&root) && !python_layout_roots.contains(&pkg_parent) {
+                        python_layout_roots.push(pkg_parent);
+                    }
+                }
+            }
+            let src_dir = root.join("src");
+            if src_dir.is_dir() && !python_layout_roots.contains(&src_dir) {
+                python_layout_roots.push(src_dir);
+            }
+            for layout_root in python_layout_roots.into_iter().rev() {
+                if !mapped.dependency_roots.contains(&layout_root) {
+                    mapped.dependency_roots.insert(0, layout_root);
+                }
+            }
         }
         Ok(Self {
             directory,

@@ -41,61 +41,82 @@ def build_spec_oracle_prompt(
     *,
     instruction: str,
     spec_relpath: str,
-    changed_files: list[str],
+    changed_files: list[str] | None = None,
+    base_reference_files: list[str] | None = None,
     has_django_runtests: bool,
     has_sympy_bin_test: bool,
 ) -> str:
-    """Build an adversarial QA prompt to generate an issue-derived spec test file."""
-    changed_block = (
-        "\n".join(f"- {path}" for path in changed_files[:8])
-        if changed_files
+    """Build a clean-room adversarial QA prompt to generate an issue-derived spec test on base_commit."""
+    ref_files = (
+        list(base_reference_files)
+        if base_reference_files is not None
+        else list(changed_files or [])
+    )
+    ref_block = (
+        "\n".join(f"- {path}" for path in ref_files[:8])
+        if ref_files
         else "(inspect the relevant modules mentioned in the issue)"
     )
     if has_django_runtests:
         framework_guidance = (
             "Write standard Django `unittest` tests (`from django.test import SimpleTestCase` or "
             "`TestCase`) inside `{spec}` (and create an empty `tests/cj_spec_oracle/__init__.py`). "
-            "Do NOT import `pytest`. Ensure the tests run via "
+            "Do NOT import `pytest`. Self-verify once via "
             "`python3 tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 cj_spec_oracle.test_spec`."
         ).format(spec=spec_relpath)
     elif has_sympy_bin_test:
         framework_guidance = (
             "Write plain `def test_*():` functions using standard Python `assert` statements inside `{spec}` "
-            "(SymPy `bin/test` style; do NOT import `pytest`). Ensure the tests run via "
+            "(SymPy `bin/test` style; do NOT import `pytest`). Self-verify once via "
             "`python3 bin/test -C --verbose {spec}`."
         ).format(spec=spec_relpath)
     else:
         framework_guidance = (
             "Write standalone `pytest` tests (`def test_*():`) inside `{spec}` using `pytest.raises` "
-            "for error/exception contracts (or standard `unittest.TestCase` if pytest is unavailable)."
+            "for error/exception contracts (or standard `unittest.TestCase` if pytest is unavailable). "
+            "Self-verify once via `python3 -m pytest -q {spec}`."
         ).format(spec=spec_relpath)
 
     return (
-        "You are an independent adversarial QA engineer auditing whether the current workspace "
-        "fully satisfies the original issue specification.\n\n"
+        "You are an independent QA engineer working in a CLEAN-ROOM checkout of the UNMODIFIED "
+        "base repository (BEFORE any fix has been written).\n"
+        "Your job is to author an executable specification test file that will later grade a candidate fix.\n\n"
         f"Original issue description:\n{instruction}\n\n"
-        f"Changed files in workspace (read signatures/imports only; DO NOT edit any of them):\n"
-        f"{changed_block}\n\n"
-        f"Task:\nCreate ONLY `{spec_relpath}` containing 3 to 6 concise, self-contained test functions "
-        "strictly derived from the original issue description:\n"
-        "1. Direct reproduction of the exact bug/scenario described in the issue.\n"
-        "2. Error / `must_raise` contracts: test malformed or invalid inputs adjacent to valid ones "
-        "(e.g., invalid syntax/regex/arguments, missing required values, or mixed valid+invalid items) "
-        "and assert the exact expected exception (`pytest.raises(...)` / `assertRaises(...)`).\n"
-        "3. Exact return-type & observable API contracts: assert concrete types (e.g., `isinstance(x, list)` "
-        "rather than accepting an arbitrary iterator/generator), exact field/output/markup values, and "
-        "exact ordering/deduplication rules stated or implied by the issue.\n"
-        "4. Multi-step / boundary edge cases directly implied by the issue (multiple inheritance/MRO, "
-        "multiple items/routers/paths, empty/nested/special inputs).\n\n"
-        f"Runner requirements:\n{framework_guidance}\n\n"
+        f"Relevant pre-existing modules in this unmodified base repository (read-only reference):\n"
+        f"{ref_block}\n\n"
+        f"Task:\nCreate ONLY `{spec_relpath}` containing 4 to 7 concise, deterministic test functions "
+        "derived strictly from the original issue description and the unmodified base codebase:\n"
+        "1. Direct reproduction of the exact bug/scenario described in the issue (MUST FAIL on this "
+        "unmodified base checkout and PASS once properly fixed).\n"
+        "2. Strict existing return-type & public API preservation: inspect the unmodified base functions' "
+        "signatures, type annotations, and return values. Assert concrete return types directly "
+        "(e.g., `result = fn(...)` then `assert isinstance(result, list)` — NEVER silently coerce "
+        "with `list(fn(...))` or `set(fn(...))` when the base API returns a concrete collection). "
+        "Preserve exact ordering, attributes, and existing side-effect invariants (e.g., verify "
+        "forbidden state mutations or setup calls are NOT executed when disallowed).\n"
+        "3. Error / `must_raise` contracts on malformed inputs — test invalid inputs BOTH standalone "
+        "AND mixed alongside valid items in composite/delimited inputs (e.g., malformed syntax or "
+        "unbalanced delimiters mixed with valid entries, missing required values, invalid types), "
+        "asserting the exact exception (`pytest.raises(...)` / `assertRaises(...)`) raised by the "
+        "existing codebase's CLI or public API entrypoints.\n"
+        "4. Adjacent non-regression & boundary edge cases visible in the unmodified base module: "
+        "read existing branches in the referenced module(s) and add regression checks for behaviors "
+        "a careless fix could break (e.g., pass-through/absolute/special inputs that should remain "
+        "unchanged, missing or `None` optional attributes/metadata on edge cases, multi-item or "
+        "inheritance/nesting cases, and empty/boundary inputs).\n\n"
+        f"Runner requirements & base self-check:\n{framework_guidance}\n"
+        "Run the test file once on this unmodified base checkout to confirm:\n"
+        "- Zero import, syntax, or missing-fixture errors.\n"
+        "- Your bug-reproducer test(s) FAIL with clean assertion failures on this unmodified base commit.\n"
+        "- Your existing-contract non-regression test(s) PASS on this unmodified base commit.\n\n"
         "Strict rules:\n"
         f"- ONLY create `{spec_relpath}`"
         + (" and `tests/cj_spec_oracle/__init__.py`" if has_django_runtests else "")
         + ". NEVER modify any existing repository file.\n"
         "- NEVER make external network calls or depend on external services.\n"
-        "- NEVER invent arbitrary requirements not grounded in the issue description or existing repo APIs.\n"
+        "- NEVER invent arbitrary requirements not grounded in the issue description or unmodified base APIs.\n"
         "- Keep execution fast (< 5 seconds total) and deterministic.\n"
-        "- Do not inspect `/tests` or any directory outside the workspace.\n"
+        "- Do NOT inspect `/testbed`, `/tests`, or any directory outside the current working directory.\n"
     )
 
 
@@ -167,8 +188,15 @@ def extract_spec_test_outcome(
             has_assertion_failure = False
 
         parts: list[str] = []
+        top_diags = report.get("diagnostics")
+        if isinstance(top_diags, list):
+            for diag in top_diags:
+                if isinstance(diag, dict):
+                    dmsg = str(diag.get("message") or "").strip()
+                    if dmsg and dmsg not in parts:
+                        parts.append(dmsg)
         msg = stage_message(test_stage).strip()
-        if msg:
+        if msg and msg not in parts:
             parts.append(msg)
         for key in ("stdout", "stderr"):
             text = str(detail.get(key) or "").strip()

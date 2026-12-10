@@ -2321,6 +2321,18 @@ fn is_python_exception_summary_line(trimmed: &str) -> bool {
         || last == "SystemExit"
 }
 
+fn select_primary_python_exception<'a>(exception_lines: &[&'a str]) -> Option<&'a str> {
+    exception_lines
+        .iter()
+        .copied()
+        .find(|line| {
+            let head = line.split(':').next().unwrap_or(line).trim();
+            let last = head.rsplit('.').next().unwrap_or(head);
+            !last.ends_with("Warning")
+        })
+        .or_else(|| exception_lines.first().copied())
+}
+
 fn classify_unittest_result(
     process: &ExecutionResult,
     limits: &ExecutionLimits,
@@ -2466,8 +2478,8 @@ fn classify_unittest_result(
         if let Some(header) = real_failure_headers.first() {
             parts.push(header);
         }
-        if let Some(exc) = exception_lines.first() {
-            if !parts.contains(exc) {
+        if let Some(exc) = select_primary_python_exception(&exception_lines) {
+            if !parts.contains(&exc) {
                 parts.push(exc);
             }
         }
@@ -2629,8 +2641,8 @@ fn classify_sympy_test_result(
         if let Some(header) = failure_headers.first() {
             parts.push(header);
         }
-        if let Some(exc) = exception_lines.first() {
-            if !parts.contains(exc) {
+        if let Some(exc) = select_primary_python_exception(&exception_lines) {
+            if !parts.contains(&exc) {
                 parts.push(exc);
             }
         }

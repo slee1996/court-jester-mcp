@@ -464,18 +464,16 @@ def is_workspace_test_file(relpath: str, language: str) -> bool:
     if language == "python":
         if not filename.endswith(".py") or filename in {"conftest.py", "__init__.py"}:
             return False
-        if filename.startswith("test_") or filename.endswith("_test.py"):
-            return True
-        return any(d in EXCLUDED_TEST_DIRS for d in parts[:-1])
+        return (
+            filename.startswith("test_")
+            or filename.endswith(("_test.py", "_tests.py"))
+            or filename == "tests.py"
+        )
 
     if language == "typescript":
         if filename.endswith(".d.ts"):
             return False
-        if filename.endswith((".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")):
-            return True
-        return filename.endswith((".ts", ".tsx")) and any(
-            d in EXCLUDED_TEST_DIRS for d in parts[:-1]
-        )
+        return filename.endswith((".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx"))
 
     return False
 
@@ -1078,6 +1076,7 @@ class CourtJesterCodexAgent(BaseAgent):
         verify_network_policy: str = "deny",
         spec_oracle: bool | str | int = False,
         spec_oracle_timeout_sec: float | int | str = 180,
+        spec_oracle_reasoning_effort: str = "high",
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -1133,6 +1132,10 @@ class CourtJesterCodexAgent(BaseAgent):
         self.spec_oracle = _parse_bool(spec_oracle, field_name="spec_oracle")
         self.spec_oracle_timeout_sec = _parse_positive_float(
             spec_oracle_timeout_sec, field_name="spec_oracle_timeout_sec"
+        )
+        self.spec_oracle_reasoning_effort = (
+            str(spec_oracle_reasoning_effort or self.reasoning_effort or "high").strip()
+            or "high"
         )
         self._extra_secrets: tuple[str, ...] = ()
 
@@ -1718,7 +1721,14 @@ class CourtJesterCodexAgent(BaseAgent):
         timeout_sec: float,
         logging_dir: Path | None,
         log_prefix: str,
+        workdir_override: str | None = None,
+        reasoning_effort_override: str | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> dict[str, Any]:
+        effort = (reasoning_effort_override or self.reasoning_effort).strip() or "low"
+        exec_env = dict(base_env)
+        if extra_env:
+            exec_env.update(extra_env)
         cmd = [
             "/usr/local/bin/codex",
             "exec",
@@ -1735,15 +1745,15 @@ class CourtJesterCodexAgent(BaseAgent):
             "--model",
             self.model_name,
             "-c",
-            f'model_reasoning_effort="{self.reasoning_effort}"',
+            f'model_reasoning_effort="{effort}"',
             "--",
             prompt,
         ]
         outcome = _exec(
             session,
             cmd,
-            workdir=cenv.workdir,
-            env=base_env,
+            workdir=workdir_override or cenv.workdir,
+            env=exec_env,
             timeout_sec=timeout_sec,
             timeout_mode=cenv.timeout_mode,
         )
@@ -2043,69 +2053,6 @@ class CourtJesterCodexAgent(BaseAgent):
         logging_dir.mkdir(parents=True, exist_ok=True)
         (logging_dir / filename).write_bytes(data)
 
-    def _workspace_digest_excluding(
-        self,
-        session: TmuxSession,
-        cenv: ContainerEnv,
-        base_env: dict[str, str],
-        snapshot: dict[str, Any],
-        *,
-        exclude_paths: list[str],
-        save_patch_path: str | None = None,
-    ) -> str | None:
-        """Compute deterministic SHA-256 of workspace diff against base_commit excluding given paths."""
-        if not snapshot.get("is_git_repo") or not snapshot.get("base_commit"):
-            return None
-        base_commit = str(snapshot["base_commit"])
-        git_prefix = " ".join(shlex.quote(arg) for arg in _GIT_BASE)
-        tmp_idx = "/tmp/.cj_spec_chk"
-        excludes = [
-            "':!*.pyc'",
-            "':!**/__pycache__/**'",
-            "':!*.egg-info/**'",
-            "':!.pytest_cache/**'",
-        ]
-        for rel in exclude_paths:
-            clean = rel.strip().strip("/")
-            if clean:
-                excludes.append(shlex.quote(f":!{clean}"))
-                excludes.append(shlex.quote(f":!{clean}/**"))
-        excl_str = " ".join(excludes)
-        if save_patch_path:
-            cmd = (
-                f"rm -f {tmp_idx} {shlex.quote(save_patch_path)} && "
-                f"GIT_INDEX_FILE={tmp_idx} {git_prefix} read-tree {shlex.quote(base_commit)} && "
-                f"GIT_INDEX_FILE={tmp_idx} {git_prefix} add -A -- . {excl_str} && "
-                f"GIT_INDEX_FILE={tmp_idx} {git_prefix} diff --cached --binary --no-ext-diff --no-color "
-                f"{shlex.quote(base_commit)} > {shlex.quote(save_patch_path)} && "
-                f"(sha256sum {shlex.quote(save_patch_path)} 2>/dev/null | awk '{{print $1}}' || "
-                f"python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],\"rb\").read()).hexdigest())' "
-                f"{shlex.quote(save_patch_path)})"
-            )
-        else:
-            cmd = (
-                f"rm -f {tmp_idx} && "
-                f"GIT_INDEX_FILE={tmp_idx} {git_prefix} read-tree {shlex.quote(base_commit)} && "
-                f"GIT_INDEX_FILE={tmp_idx} {git_prefix} add -A -- . {excl_str} && "
-                f"GIT_INDEX_FILE={tmp_idx} {git_prefix} diff --cached --binary --no-ext-diff --no-color "
-                f"{shlex.quote(base_commit)} | "
-                f"(sha256sum 2>/dev/null | awk '{{print $1}}' || "
-                f"python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
-            )
-        outcome = _exec(
-            session,
-            ["sh", "-c", cmd],
-            workdir=cenv.workdir,
-            env=base_env,
-            timeout_sec=30,
-            timeout_mode=cenv.timeout_mode,
-        )
-        _exec(session, ["rm", "-f", tmp_idx], env=base_env, timeout_mode="none")
-        if outcome.exit_code != 0:
-            return None
-        lines = [line.strip() for line in outcome.stdout.splitlines() if line.strip()]
-        return lines[-1] if lines else None
-
     def _cleanup_spec_paths(
         self,
         session: TmuxSession,
@@ -2232,7 +2179,14 @@ class CourtJesterCodexAgent(BaseAgent):
         cleanup_margin_sec: float,
         logging_dir: Path | None,
     ) -> dict[str, Any]:
-        """Synthesize an issue-derived spec test and validate it against Attempt 0 and base commit."""
+        """Clean-room base-worktree spec synthesis + base/Attempt-0 red-green validation.
+
+        Synthesizes the spec test strictly inside an isolated detached git worktree checked
+        out at `base_commit` (completely blind to Attempt 0's edits), validates it on
+        `base_commit` FIRST so invalid/hallucinated specs fail closed without touching the
+        candidate workspace, then copies the validated spec into `cenv.workdir` to audit
+        Attempt 0.
+        """
         started = time.monotonic()
         result: dict[str, Any] = {
             "should_repair": False,
@@ -2259,14 +2213,16 @@ class CourtJesterCodexAgent(BaseAgent):
             result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
             return result
 
-        # Probe repo-native runner markers inside workspace
+        # Probe repo-native runner markers + Python src/lib layout inside workspace
         probe = _exec(
             session,
             [
                 "sh",
                 "-c",
                 'if [ -f tests/runtests.py ]; then echo "DJANGO"; fi; '
-                'if [ -f bin/test ] && [ -d sympy ]; then echo "SYMPY"; fi',
+                'if [ -f bin/test ] && [ -d sympy ]; then echo "SYMPY"; fi; '
+                'if [ -d src ]; then echo "HAS_SRC"; fi; '
+                'if [ -d lib ]; then echo "HAS_LIB"; fi',
             ],
             workdir=cenv.workdir,
             env=base_env,
@@ -2276,6 +2232,8 @@ class CourtJesterCodexAgent(BaseAgent):
         probe_lines = {line.strip() for line in probe.stdout.splitlines() if line.strip()}
         has_django = "DJANGO" in probe_lines
         has_sympy = "SYMPY" in probe_lines
+        has_src_dir = "HAS_SRC" in probe_lines
+        has_lib_dir = "HAS_LIB" in probe_lines
 
         spec_relpath, cleanup_paths = choose_spec_oracle_relpath(
             has_django_runtests=has_django,
@@ -2286,111 +2244,6 @@ class CourtJesterCodexAgent(BaseAgent):
         result["cleanup_paths"] = cleanup_paths
         result["spec_abs"] = spec_abs
 
-        # Save pre-spec workspace snapshot/digest to enforce workspace purity during spec synthesis
-        pre_spec_patch = "/tmp/.cj_pre_spec.patch"
-        pre_digest = self._workspace_digest_excluding(
-            session,
-            cenv,
-            base_env,
-            snapshot,
-            exclude_paths=cleanup_paths,
-            save_patch_path=pre_spec_patch,
-        )
-
-        # 1. Synthesize adversarial spec test strictly from issue instruction + workspace APIs
-        synth_prompt = build_spec_oracle_prompt(
-            instruction=instruction,
-            spec_relpath=spec_relpath,
-            changed_files=all_changed,
-            has_django_runtests=has_django,
-            has_sympy_bin_test=has_sympy,
-        )
-        synth_timeout = min(
-            self.spec_oracle_timeout_sec,
-            max(15.0, remaining_budget_sec - cleanup_margin_sec),
-        )
-        codex_res = self._run_codex_exec(
-            session,
-            cenv,
-            base_env,
-            prompt=synth_prompt,
-            timeout_sec=synth_timeout,
-            logging_dir=logging_dir,
-            log_prefix="spec_oracle",
-        )
-        result["codex"] = codex_res
-
-        # 2. Enforce workspace purity: spec synthesis must NOT modify any non-spec repository files
-        post_digest = self._workspace_digest_excluding(
-            session,
-            cenv,
-            base_env,
-            snapshot,
-            exclude_paths=cleanup_paths,
-            save_patch_path=None,
-        )
-        if pre_digest is not None and post_digest is not None and post_digest != pre_digest:
-            base_commit = str(snapshot["base_commit"])
-            git_prefix = " ".join(shlex.quote(arg) for arg in _GIT_BASE)
-            restore_cmd = (
-                f"{git_prefix} reset --hard {shlex.quote(base_commit)} >/dev/null 2>&1 && "
-                f"{git_prefix} clean -fd >/dev/null 2>&1 && "
-                f"if [ -s {shlex.quote(pre_spec_patch)} ]; then "
-                f"{git_prefix} apply --binary {shlex.quote(pre_spec_patch)}; fi"
-            )
-            _exec(
-                session,
-                ["sh", "-c", restore_cmd],
-                workdir=cenv.workdir,
-                env=base_env,
-                timeout_sec=30,
-                timeout_mode=cenv.timeout_mode,
-            )
-            self._cleanup_spec_paths(session, cenv, base_env, cleanup_paths)
-            _exec(session, ["rm", "-f", pre_spec_patch], env=base_env, timeout_mode="none")
-            result["decision"] = "spec_modified_workspace"
-            result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
-            return result
-        _exec(session, ["rm", "-f", pre_spec_patch], env=base_env, timeout_mode="none")
-
-        if codex_res["timed_out"]:
-            self._cleanup_spec_paths(session, cenv, base_env, cleanup_paths)
-            result["decision"] = "spec_synthesis_timeout"
-            result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
-            return result
-
-        # 3. Verify spec file was created and capture source for audit + repair prompt
-        read_spec = _exec(
-            session,
-            ["sh", "-c", f"if [ -s {shlex.quote(spec_abs)} ]; then cat {shlex.quote(spec_abs)}; else exit 1; fi"],
-            workdir=cenv.workdir,
-            env=base_env,
-            timeout_sec=10,
-            timeout_mode=cenv.timeout_mode,
-        )
-        if read_spec.exit_code != 0 or not read_spec.stdout.strip():
-            self._cleanup_spec_paths(session, cenv, base_env, cleanup_paths)
-            result["decision"] = "spec_not_created"
-            result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
-            return result
-
-        spec_code = read_spec.stdout
-        result["spec_code"] = spec_code
-        self._write_log(logging_dir, "spec_oracle_test.py", spec_code)
-
-        # Ensure Django package marker exists if running under tests/runtests.py
-        if has_django:
-            init_abs = posixpath.normpath(
-                posixpath.join(cenv.workdir, "tests/cj_spec_oracle/__init__.py")
-            )
-            _exec(
-                session,
-                ["sh", "-c", f"mkdir -p {shlex.quote(posixpath.dirname(init_abs))} && touch {shlex.quote(init_abs)}"],
-                workdir=cenv.workdir,
-                env=base_env,
-                timeout_mode="none",
-            )
-
         # Pick primary Python target (prefer pre-existing file so base worktree has the same file)
         existing_py = [item for item in python_eligible if item[2]]
         target_relpath, target_lang, target_existed = (
@@ -2399,7 +2252,189 @@ class CourtJesterCodexAgent(BaseAgent):
         target_abs = posixpath.normpath(posixpath.join(cenv.workdir, target_relpath))
         result["target_abs"] = target_abs
 
-        # 4. Run court-jester verify --tests-only on Attempt 0
+        base_commit = str(snapshot["base_commit"])
+        git_prefix = " ".join(shlex.quote(arg) for arg in _GIT_BASE)
+        wt_root = "/tmp/.cj_base_wt"
+        wt_spec_abs = posixpath.normpath(posixpath.join(wt_root, spec_relpath))
+        wt_spec_dir = posixpath.dirname(wt_spec_abs)
+        wt_target_abs = posixpath.normpath(
+            posixpath.join(wt_root, target_relpath if target_existed else spec_relpath)
+        )
+
+        # Pass ONLY pre-existing base-commit source paths (never Attempt 0 diffs or test files)
+        base_reference_files = [rel for rel, _, existed in eligible_round1 if existed]
+
+        base_verdict: str | None = None
+        base_assert_fail = False
+        copied_to_candidate = False
+
+        try:
+            # 1. Create clean-room base_commit worktree (completely blind to Attempt 0 edits)
+            wt_setup = _exec(
+                session,
+                [
+                    "sh",
+                    "-c",
+                    f"{git_prefix} worktree remove --force {wt_root} >/dev/null 2>&1 || true; "
+                    f"rm -rf {wt_root} && "
+                    f"{git_prefix} worktree add --detach {wt_root} {shlex.quote(base_commit)}",
+                ],
+                workdir=cenv.workdir,
+                env=base_env,
+                timeout_sec=30,
+                timeout_mode=cenv.timeout_mode,
+            )
+            if wt_setup.exit_code != 0:
+                result["decision"] = "spec_worktree_setup_failed"
+                result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
+                return result
+
+            # Prepend base worktree (and src/lib layouts) to PYTHONPATH so any self-check run
+            # by Codex inside /tmp/.cj_base_wt imports base_commit rather than /testbed editable installs.
+            wt_py_parts: list[str] = []
+            if has_src_dir:
+                wt_py_parts.append(posixpath.join(wt_root, "src"))
+            if has_lib_dir:
+                wt_py_parts.append(posixpath.join(wt_root, "lib"))
+            wt_py_parts.append(wt_root)
+            spec_extra_env = {"PYTHONPATH": ":".join(wt_py_parts)}
+
+            # 2. Synthesize adversarial spec test inside clean-room base worktree
+            synth_prompt = build_spec_oracle_prompt(
+                instruction=instruction,
+                spec_relpath=spec_relpath,
+                base_reference_files=base_reference_files,
+                has_django_runtests=has_django,
+                has_sympy_bin_test=has_sympy,
+            )
+            synth_timeout = min(
+                self.spec_oracle_timeout_sec,
+                max(15.0, remaining_budget_sec - cleanup_margin_sec),
+            )
+            codex_res = self._run_codex_exec(
+                session,
+                cenv,
+                base_env,
+                prompt=synth_prompt,
+                timeout_sec=synth_timeout,
+                logging_dir=logging_dir,
+                log_prefix="spec_oracle",
+                workdir_override=wt_root,
+                reasoning_effort_override=self.spec_oracle_reasoning_effort,
+                extra_env=spec_extra_env,
+            )
+            result["codex"] = codex_res
+
+            if codex_res["timed_out"]:
+                result["decision"] = "spec_synthesis_timeout"
+                result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
+                return result
+
+            # 3. Verify no tracked base files were mutated inside the clean-room worktree
+            wt_diff = _exec(
+                session,
+                [*_GIT_BASE, "diff", "--name-only", "HEAD"],
+                workdir=wt_root,
+                env=base_env,
+                timeout_sec=15,
+                timeout_mode=cenv.timeout_mode,
+            )
+            if wt_diff.exit_code == 0 and wt_diff.stdout.strip():
+                result["decision"] = "spec_modified_workspace"
+                result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
+                return result
+
+            # 4. Read created spec file from clean-room worktree
+            read_spec = _exec(
+                session,
+                [
+                    "sh",
+                    "-c",
+                    f"if [ -s {shlex.quote(wt_spec_abs)} ]; then cat {shlex.quote(wt_spec_abs)}; else exit 1; fi",
+                ],
+                workdir=wt_root,
+                env=base_env,
+                timeout_sec=10,
+                timeout_mode=cenv.timeout_mode,
+            )
+            if read_spec.exit_code != 0 or not read_spec.stdout.strip():
+                result["decision"] = "spec_not_created"
+                result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
+                return result
+
+            spec_code = read_spec.stdout
+            result["spec_code"] = spec_code
+            self._write_log(logging_dir, "spec_oracle_test.py", spec_code)
+
+            if has_django:
+                wt_init = posixpath.join(wt_spec_dir, "__init__.py")
+                _exec(
+                    session,
+                    [
+                        "sh",
+                        "-c",
+                        f"mkdir -p {shlex.quote(wt_spec_dir)} && touch {shlex.quote(wt_init)}",
+                    ],
+                    workdir=wt_root,
+                    env=base_env,
+                    timeout_mode="none",
+                )
+
+            # 5. Validate spec against unmodified base_commit FIRST (fail closed before touching Attempt 0)
+            _, base_verdict, base_assert_fail, _ = self._run_spec_oracle_verify(
+                session,
+                cenv,
+                base_env,
+                target_abs=wt_target_abs,
+                spec_abs=wt_spec_abs,
+                spec_relpath=spec_relpath,
+                project_dir=wt_root,
+                language=target_lang,
+                logging_dir=logging_dir,
+                log_name="spec_oracle_base",
+            )
+            result["base_verdict"] = base_verdict
+
+            base_valid = base_verdict == "pass" or (
+                base_verdict == "fail" and base_assert_fail
+            )
+            if not base_valid:
+                result["decision"] = "spec_invalid_on_base"
+                result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
+                return result
+
+            # 6. Copy validated clean-room spec into Attempt 0 workspace
+            cand_spec_dir = posixpath.dirname(spec_abs)
+            copy_parts = [
+                f"mkdir -p {shlex.quote(cand_spec_dir)}",
+                f"cp {shlex.quote(wt_spec_abs)} {shlex.quote(spec_abs)}",
+            ]
+            if has_django:
+                copy_parts.append(
+                    f"touch {shlex.quote(posixpath.join(cand_spec_dir, '__init__.py'))}"
+                )
+            copy_res = _exec(
+                session,
+                ["sh", "-c", " && ".join(copy_parts)],
+                workdir=cenv.workdir,
+                env=base_env,
+                timeout_sec=15,
+                timeout_mode=cenv.timeout_mode,
+            )
+            if copy_res.exit_code != 0:
+                self._cleanup_spec_paths(session, cenv, base_env, cleanup_paths)
+                result["decision"] = "spec_copy_failed"
+                result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
+                return result
+            copied_to_candidate = True
+        finally:
+            self._remove_base_worktree(session, cenv, base_env)
+
+        if not copied_to_candidate:
+            result["duration_ms"] = int(round((time.monotonic() - started) * 1000))
+            return result
+
+        # 7. Grade Attempt 0 against the clean-room validated spec
         _, a0_verdict, a0_assert_fail, a0_summary = self._run_spec_oracle_verify(
             session,
             cenv,
@@ -2415,53 +2450,6 @@ class CourtJesterCodexAgent(BaseAgent):
         result["attempt0_verdict"] = a0_verdict
         result["failure_summary"] = a0_summary
 
-        # 5. Only run base-commit validation when Attempt 0 failed with a concrete assertion failure
-        base_verdict: str | None = None
-        base_assert_fail = False
-        if a0_verdict == "fail" and a0_assert_fail:
-            base_commit = str(snapshot["base_commit"])
-            git_prefix = " ".join(shlex.quote(arg) for arg in _GIT_BASE)
-            wt_root = "/tmp/.cj_base_wt"
-            wt_spec_abs = posixpath.normpath(posixpath.join(wt_root, spec_relpath))
-            wt_spec_dir = posixpath.dirname(wt_spec_abs)
-            wt_target_abs = posixpath.normpath(
-                posixpath.join(wt_root, target_relpath if target_existed else spec_relpath)
-            )
-            setup_parts = [
-                f"{git_prefix} worktree remove --force {wt_root} >/dev/null 2>&1 || true",
-                f"rm -rf {wt_root}",
-                f"{git_prefix} worktree add --detach {wt_root} {shlex.quote(base_commit)}",
-                f"mkdir -p {shlex.quote(wt_spec_dir)}",
-                f"cp {shlex.quote(spec_abs)} {shlex.quote(wt_spec_abs)}",
-            ]
-            if has_django:
-                setup_parts.append(f"touch {shlex.quote(posixpath.join(wt_spec_dir, '__init__.py'))}")
-            try:
-                wt_setup = _exec(
-                    session,
-                    ["sh", "-c", " && ".join(setup_parts)],
-                    workdir=cenv.workdir,
-                    env=base_env,
-                    timeout_sec=30,
-                    timeout_mode=cenv.timeout_mode,
-                )
-                if wt_setup.exit_code == 0:
-                    _, base_verdict, base_assert_fail, _ = self._run_spec_oracle_verify(
-                        session,
-                        cenv,
-                        base_env,
-                        target_abs=wt_target_abs,
-                        spec_abs=wt_spec_abs,
-                        spec_relpath=spec_relpath,
-                        project_dir=wt_root,
-                        language=target_lang,
-                        logging_dir=logging_dir,
-                        log_name="spec_oracle_base",
-                    )
-            finally:
-                self._remove_base_worktree(session, cenv, base_env)
-
-        result["base_verdict"] = base_verdict
         should_repair, decision = decide_spec_oracle_action(
             attempt0_verdict=a0_verdict,
             attempt0_has_assertion_failure=a0_assert_fail,
@@ -2540,6 +2528,10 @@ class CourtJesterCodexAgent(BaseAgent):
             "reasoning_effort": self.reasoning_effort,
             "verify_network_policy": self.verify_network_policy,
             "spec_oracle": self.spec_oracle,
+            "spec_oracle_mode": "clean_room_base" if self.spec_oracle else None,
+            "spec_oracle_reasoning_effort": (
+                self.spec_oracle_reasoning_effort if self.spec_oracle else None
+            ),
             "spec_oracle_decision": None,
             "spec_oracle_relpath": None,
             "spec_oracle_attempt0_verdict": None,

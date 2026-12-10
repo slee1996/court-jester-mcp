@@ -92,8 +92,9 @@ class _FakeContainer:
         workspace_patches: list[bytes] | None = None,
         git_apply_exit_code: int = 0,
         spec_repo_kind: str | None = None,
+        spec_has_src: bool = False,
         spec_file_content: str = "def test_issue_contract():\n    assert False\n",
-        spec_digests: list[str] | None = None,
+        spec_worktree_dirty_files: list[str] | None = None,
     ) -> None:
         self.attrs = {"Config": {"WorkingDir": workdir}}
         self.arch = arch
@@ -124,8 +125,9 @@ class _FakeContainer:
         self.workspace_patches = list(workspace_patches or [])
         self.git_apply_exit_code = int(git_apply_exit_code)
         self.spec_repo_kind = spec_repo_kind
+        self.spec_has_src = spec_has_src
         self.spec_file_content = spec_file_content
-        self.spec_digests = list(spec_digests) if spec_digests is not None else ["sha_a0", "sha_a0"]
+        self.spec_worktree_dirty_files = list(spec_worktree_dirty_files or [])
 
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self.copied_files: list[tuple[str, str]] = []
@@ -181,14 +183,15 @@ class _FakeContainer:
             if script.startswith("[ ! -e ") and ".codex/auth.json" in script:
                 return _FakeExecResult(0 if not self.auth_exists else 1, (None, None))
             if "tests/runtests.py" in script and "bin/test" in script:
+                markers: list[str] = []
                 if self.spec_repo_kind == "django":
-                    return _FakeExecResult(0, (b"DJANGO\n", b""))
+                    markers.append("DJANGO")
                 if self.spec_repo_kind == "sympy":
-                    return _FakeExecResult(0, (b"SYMPY\n", b""))
-                return _FakeExecResult(0, (b"", b""))
-            if "/tmp/.cj_spec_chk" in script:
-                digest = self.spec_digests.pop(0) if len(self.spec_digests) > 1 else (self.spec_digests[0] if self.spec_digests else "sha_a0")
-                return _FakeExecResult(0, ((digest + "\n").encode(), b""))
+                    markers.append("SYMPY")
+                if self.spec_has_src:
+                    markers.append("HAS_SRC")
+                out = ("\n".join(markers) + "\n") if markers else ""
+                return _FakeExecResult(0, (out.encode(), b""))
             if "if [ -s " in script and "then cat " in script:
                 if self.spec_file_content:
                     return _FakeExecResult(0, (self.spec_file_content.encode(), b""))
@@ -251,6 +254,13 @@ class _FakeContainer:
                 out = "\n".join(self.pre_dirty_git_status) + ("\n" if self.pre_dirty_git_status else "")
                 return _FakeExecResult(0, (out.encode(), None))
             elif git_sub == "diff":
+                if kwargs.get("workdir") == "/tmp/.cj_base_wt":
+                    out = (
+                        "\n".join(self.spec_worktree_dirty_files) + "\n"
+                        if self.spec_worktree_dirty_files
+                        else ""
+                    )
+                    return _FakeExecResult(0, (out.encode(), None))
                 if "--diff-filter=A" in inner:
                     out = "\n".join(self.added_git_files) + ("\n" if self.added_git_files else "")
                     return _FakeExecResult(0, (out.encode(), None))
@@ -2065,6 +2075,25 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
         self.assertIn("tests/db/migrations/test_recorder.py", siblings)
         self.assertIn("tests/migrations/test_recorder.py", siblings)
 
+        # django-15252 regression: non-test helper modules under tests/ must NOT hijack --test-file
+        self.assertFalse(is_workspace_test_file("tests/migrations/routers.py", "python"))
+        self.assertFalse(is_workspace_test_file("tests/migrations/models.py", "python"))
+        self.assertTrue(is_workspace_test_file("tests/migrations/test_loader.py", "python"))
+        self.assertTrue(is_workspace_test_file("tests/migrations/tests.py", "python"))
+        self.assertEqual(
+            select_changed_test_file_for_source(
+                "django/db/migrations/recorder.py",
+                "python",
+                [
+                    "django/db/migrations/recorder.py",
+                    "tests/migrations/routers.py",
+                    "tests/migrations/test_loader.py",
+                ],
+                eligible_source_count=1,
+            ),
+            "tests/migrations/test_loader.py",
+        )
+
     def test_save_attempt0_patch_records_repair_changed_workspace_and_writes_patches(
         self,
     ) -> None:
@@ -2362,6 +2391,30 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
         v, assert_fail, _ = extract_spec_test_outcome(tests_only_pass, spec_relpath="test_cj_spec_oracle.py")
         self.assertEqual((v, assert_fail), ("pass", False))
 
+        # Minimal report without stage detail still extracts top-level diagnostics & assertion failure
+        minimal_fail = {
+            "schema_version": 3,
+            "verdict": "fail",
+            "strength": "authoritative_tests",
+            "summary": {"functions_analyzed": 1},
+            "diagnostics": [
+                {
+                    "domain": "target_code",
+                    "impact": "gating",
+                    "kind": "assertion_failure",
+                    "message": "authoritative pytest test failed: FAILED test_cj_spec_oracle.py::test_type",
+                }
+            ],
+            "stages": [
+                {"name": "test", "status": "failed", "duration_ms": 12, "message": "AssertionError"},
+            ],
+        }
+        mv, m_assert, m_summary = extract_spec_test_outcome(
+            minimal_fail, spec_relpath="test_cj_spec_oracle.py"
+        )
+        self.assertEqual((mv, m_assert), ("fail", True))
+        self.assertIn("FAILED test_cj_spec_oracle.py::test_type", m_summary)
+
         # Curly braces in issue/spec code must never raise formatting errors
         prompt = format_spec_oracle_repair_prompt(
             instruction="Handle regex `(foo{1,3})` and dict {'a': 1}",
@@ -2413,19 +2466,20 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             patch_a0 = b"diff --git a/pkg/arg.py b/pkg/arg.py\n+attempt0\n"
             patch_final = b"diff --git a/pkg/arg.py b/pkg/arg.py\n+fixed\n"
             container = _FakeContainer(
-                changed_git_files=["pkg/arg.py"],
+                changed_git_files=["src/pkg/arg.py"],
+                spec_has_src=True,
                 verify_reports=[
                     _sample_report("pass"),  # Round 1 repo verify (passes!)
                     self._spec_test_report(
                         test_status="failed",
                         assertion_failure=True,
-                        stdout="test_cj_spec_oracle.py:4: AssertionError: expected list",
-                    ),  # Spec verify on Attempt 0 -> FAIL
+                        stdout="test_cj_spec_oracle.py:4: AssertionError: base repro",
+                    ),  # Spec verify on clean-room base worktree FIRST -> FAIL (confirmed repro!)
                     self._spec_test_report(
                         test_status="failed",
                         assertion_failure=True,
-                        stdout="test_cj_spec_oracle.py:4: AssertionError: base repro",
-                    ),  # Spec verify on base worktree -> FAIL (confirmed repro!)
+                        stdout="test_cj_spec_oracle.py:4: AssertionError: expected list",
+                    ),  # Spec verify on Attempt 0 -> FAIL
                     self._spec_test_report(
                         test_status="passed",
                         assertion_failure=False,
@@ -2445,8 +2499,10 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
                 cj_bin_dir=cj_dir,
                 codex_bin_dir=codex_dir,
                 auth_path=auth_path,
+                reasoning_effort="low",
                 verify_network_policy="allow",
                 spec_oracle=True,
+                spec_oracle_reasoning_effort="high",
                 save_attempt0_patch=True,
             )
             res = agent.perform_task("Return a list from regex splitter", session, logging_dir=log_dir)
@@ -2456,7 +2512,25 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             self.assertEqual(res.total_input_tokens, 850)
             self.assertEqual(res.total_output_tokens, 180)
 
-            # Every court-jester verify invocation received --network allow
+            # Spec synthesis Codex ran in clean-room /tmp/.cj_base_wt with high effort & base PYTHONPATH
+            codex_calls = [
+                (cmd, kw)
+                for cmd, kw in container.calls
+                if "/usr/local/bin/codex" in cmd and "exec" in cmd
+            ]
+            self.assertEqual(len(codex_calls), 3)
+            self.assertEqual(codex_calls[0][1]["workdir"], "/testbed")
+            self.assertIn('model_reasoning_effort="low"', codex_calls[0][0])
+            self.assertEqual(codex_calls[1][1]["workdir"], "/tmp/.cj_base_wt")
+            self.assertIn('model_reasoning_effort="high"', codex_calls[1][0])
+            self.assertEqual(
+                codex_calls[1][1]["environment"]["PYTHONPATH"],
+                "/tmp/.cj_base_wt/src:/tmp/.cj_base_wt",
+            )
+            self.assertEqual(codex_calls[2][1]["workdir"], "/testbed")
+            self.assertIn('model_reasoning_effort="low"', codex_calls[2][0])
+
+            # Every court-jester verify invocation received --network allow; base verified BEFORE Attempt 0
             verify_cmds = [
                 cmd
                 for cmd, _ in container.calls
@@ -2466,6 +2540,14 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             for vcmd in verify_cmds:
                 self.assertIn("--network", vcmd)
                 self.assertEqual(vcmd[vcmd.index("--network") + 1], "allow")
+            self.assertEqual(
+                verify_cmds[1][verify_cmds[1].index("--project-dir") + 1],
+                "/tmp/.cj_base_wt",
+            )
+            self.assertEqual(
+                verify_cmds[2][verify_cmds[2].index("--project-dir") + 1],
+                "/testbed",
+            )
 
             # Spec test file was removed BEFORE Round 2 verify and final.patch capture
             self.assertIn("/testbed/test_cj_spec_oracle.py", container.removed_paths)
@@ -2486,6 +2568,8 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             tel = json.loads((log_dir / "cj_telemetry.json").read_text(encoding="utf-8"))
             self.assertEqual(tel["verify_network_policy"], "allow")
             self.assertTrue(tel["spec_oracle"])
+            self.assertEqual(tel["spec_oracle_mode"], "clean_room_base")
+            self.assertEqual(tel["spec_oracle_reasoning_effort"], "high")
             self.assertEqual(tel["spec_oracle_decision"], "spec_repro_still_failing")
             self.assertEqual(tel["spec_oracle_attempt0_verdict"], "fail")
             self.assertEqual(tel["spec_oracle_base_verdict"], "fail")
@@ -2504,23 +2588,18 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             root = Path(tmp)
             cj_dir, codex_dir, auth_path = _create_fake_host_bins(root)
 
-            # Case A: Base validation returns inconclusive -> abstains (0 repair passes) & removes spec file
+            # Case A: Clean-room base validation returns inconclusive -> fails closed BEFORE touching Attempt 0!
             c_invalid = _FakeContainer(
                 changed_git_files=["django/db/models/query.py"],
                 spec_repo_kind="django",
                 verify_reports=[
                     _sample_report("pass"),  # Round 1 repo verify
                     self._spec_test_report(
-                        test_status="failed",
-                        assertion_failure=True,
-                        stdout="AssertionError: mismatch",
-                    ),  # Attempt 0 spec fail
-                    self._spec_test_report(
                         test_status="inconclusive",
                         assertion_failure=False,
                         non_target_blocking=True,
                         stdout="ModuleNotFoundError",
-                    ),  # Base commit inconclusive -> fail closed!
+                    ),  # Base commit inconclusive -> fail closed immediately!
                 ],
             )
             agent_a = CourtJesterCodexAgent(
@@ -2532,18 +2611,19 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             )
             agent_a.perform_task("Fix queryset", _FakeSession(c_invalid), logging_dir=root / "logs_a")
             self.assertEqual(c_invalid.codex_call_count, 2)  # Attempt 0 + spec synth only (NO repair!)
-            self.assertIn("/testbed/tests/cj_spec_oracle", c_invalid.removed_paths)
+            self.assertEqual(c_invalid.verify_call_count, 2)  # Round 1 + base only (never ran on Attempt 0!)
             tel_a = json.loads((root / "logs_a" / "cj_telemetry.json").read_text(encoding="utf-8"))
             self.assertEqual(tel_a["spec_oracle_decision"], "spec_invalid_on_base")
             self.assertEqual(tel_a["spec_oracle_relpath"], "tests/cj_spec_oracle/test_spec.py")
+            self.assertIsNone(tel_a["spec_oracle_attempt0_verdict"])
             self.assertFalse(tel_a["spec_oracle_triggered"])
             self.assertIsNone(tel_a["repair_trigger"])
 
-            # Case B: Spec synthesis modifies workspace outside spec file -> restores & fails closed
+            # Case B: Spec synthesis modifies tracked files inside /tmp/.cj_base_wt -> fails closed cleanly
             c_tamper = _FakeContainer(
                 changed_git_files=["sympy/printing/latex.py"],
                 spec_repo_kind="sympy",
-                spec_digests=["digest_before", "digest_tampered"],
+                spec_worktree_dirty_files=["sympy/printing/latex.py"],
                 verify_reports=[_sample_report("pass")],
             )
             agent_b = CourtJesterCodexAgent(
@@ -2555,8 +2635,7 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
             )
             agent_b.perform_task("Fix latex", _FakeSession(c_tamper), logging_dir=root / "logs_b")
             self.assertEqual(c_tamper.codex_call_count, 2)
-            self.assertEqual(c_tamper.verify_call_count, 1)  # Never verified tampered workspace
-            self.assertIn("/testbed/sympy/test_cj_spec_oracle.py", c_tamper.removed_paths)
+            self.assertEqual(c_tamper.verify_call_count, 1)  # Never verified tampered worktree
             tel_b = json.loads((root / "logs_b" / "cj_telemetry.json").read_text(encoding="utf-8"))
             self.assertEqual(tel_b["spec_oracle_decision"], "spec_modified_workspace")
             self.assertFalse(tel_b["spec_oracle_triggered"])
@@ -2596,11 +2675,13 @@ class TestOptInTestQualityMutantLoop(unittest.TestCase):
                 verify_network_policy="allow",
                 spec_oracle=True,
                 spec_oracle_timeout_sec=150,
+                spec_oracle_reasoning_effort="medium",
             )
         )
         self.assertEqual(kw_enabled["verify_network_policy"], "allow")
         self.assertEqual(kw_enabled["spec_oracle"], "True")
         self.assertEqual(kw_enabled["spec_oracle_timeout_sec"], "150")
+        self.assertEqual(kw_enabled["spec_oracle_reasoning_effort"], "medium")
 
 
 if __name__ == "__main__":

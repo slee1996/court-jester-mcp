@@ -444,6 +444,36 @@ pub async fn probe_authoritative_entrypoint(
     Ok(stage)
 }
 
+fn is_warning_summary_line(trimmed: &str) -> bool {
+    if trimmed.contains("Warning:") {
+        return true;
+    }
+    let head = trimmed.split(':').next().unwrap_or(trimmed).trim();
+    let last = head.rsplit('.').next().unwrap_or(head);
+    last.ends_with("Warning")
+}
+
+fn stderr_is_only_warnings(stderr: &str) -> bool {
+    let mut saw_warning = false;
+    let mut in_warning_block = false;
+    for raw_line in stderr.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if is_warning_summary_line(trimmed) {
+            saw_warning = true;
+            in_warning_block = true;
+            continue;
+        }
+        if in_warning_block && (raw_line.starts_with(' ') || raw_line.starts_with('\t')) {
+            continue;
+        }
+        return false;
+    }
+    saw_warning
+}
+
 pub(super) fn authoritative_test_stage(
     outcome: &AuthoritativeTestOutcome,
     opts: &VerifyOptions<'_>,
@@ -475,19 +505,33 @@ pub(super) fn authoritative_test_stage(
         } else if outcome.test_ok {
             None
         } else {
-            let cleaned = strip_internal_protocol_lines(&outcome.result.stderr);
-            if !cleaned.is_empty() {
-                Some(sanitize_report_text(&cleaned))
+            let cleaned_stderr = strip_internal_protocol_lines(&outcome.result.stderr);
+            let structured_diagnostic = outcome
+                .result
+                .diagnostics
+                .iter()
+                .find(|diagnostic| {
+                    diagnostic.component != DiagnosticComponent::Sandbox
+                        || diagnostic.kind != FailureKind::NonzeroExit
+                })
+                .or_else(|| outcome.result.diagnostics.first())
+                .map(|diagnostic| sanitize_report_text(&diagnostic.message));
+            if let Some(diagnostic_msg) = structured_diagnostic {
+                if !cleaned_stderr.is_empty()
+                    && !stderr_is_only_warnings(&cleaned_stderr)
+                    && !diagnostic_msg.contains(cleaned_stderr.trim())
+                {
+                    Some(sanitize_report_text(&format!(
+                        "{diagnostic_msg}\n{cleaned_stderr}"
+                    )))
+                } else {
+                    Some(diagnostic_msg)
+                }
+            } else if !cleaned_stderr.is_empty() {
+                Some(sanitize_report_text(&cleaned_stderr))
             } else {
-                outcome
-                    .result
-                    .diagnostics
-                    .first()
-                    .map(|diagnostic| sanitize_report_text(&diagnostic.message))
-                    .or_else(|| {
-                        let stdout = strip_internal_protocol_lines(&outcome.result.stdout);
-                        (!stdout.is_empty()).then(|| sanitize_report_text(&stdout))
-                    })
+                let stdout = strip_internal_protocol_lines(&outcome.result.stdout);
+                (!stdout.is_empty()).then(|| sanitize_report_text(&stdout))
             }
         },
     }

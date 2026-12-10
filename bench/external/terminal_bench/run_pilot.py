@@ -106,6 +106,7 @@ def _build_agent_kwargs(
     verify_network_policy: str = "deny",
     spec_oracle: bool = False,
     spec_oracle_timeout_sec: float = 180.0,
+    spec_oracle_reasoning_effort: str = "high",
 ) -> list[tuple[str, str]]:
     pairs = [
         ("policy", policy),
@@ -133,6 +134,12 @@ def _build_agent_kwargs(
     if spec_oracle:
         pairs.append(("spec_oracle", "True"))
         pairs.append(("spec_oracle_timeout_sec", _format_timeout(spec_oracle_timeout_sec)))
+        pairs.append(
+            (
+                "spec_oracle_reasoning_effort",
+                str(spec_oracle_reasoning_effort or "high").strip(),
+            )
+        )
     for key, val in pairs:
         if "=" in key or "=" in val:
             raise ValueError(
@@ -349,6 +356,7 @@ def build_pilot_plan(args: argparse.Namespace) -> dict[str, Any]:
                 verify_network_policy=args.verify_network,
                 spec_oracle=args.spec_oracle,
                 spec_oracle_timeout_sec=args.spec_oracle_timeout_sec,
+                spec_oracle_reasoning_effort=args.spec_oracle_reasoning_effort,
             )
             argv = build_tb_command(
                 tb_bin=tb_bin,
@@ -580,6 +588,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         type=float,
         default=180.0,
         help="Timeout in seconds for adversarial spec test synthesis (default: 180)",
+    )
+    parser.add_argument(
+        "--spec-oracle-reasoning-effort",
+        default="high",
+        help="Codex reasoning effort for clean-room base-worktree spec synthesis (default: high)",
     )
     parser.add_argument(
         "--no-rebuild",

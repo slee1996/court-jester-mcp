@@ -391,6 +391,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Timeout in seconds for adversarial spec test synthesis",
     )
     parser.add_argument(
+        "--spec-oracle-reasoning-effort",
+        default="high",
+        help="Codex reasoning effort for clean-room base-worktree spec synthesis (default: high)",
+    )
+    parser.add_argument(
         "--no-resume",
         dest="resume",
         action="store_false",
@@ -453,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
             "verify_network": args.verify_network,
             "spec_oracle": args.spec_oracle,
             "spec_oracle_timeout_sec": args.spec_oracle_timeout_sec,
+            "spec_oracle_reasoning_effort": args.spec_oracle_reasoning_effort,
         }
         print(json.dumps(summary, indent=2))
         return 0
@@ -531,6 +537,7 @@ def main(argv: list[str] | None = None) -> int:
                         verify_network_policy=args.verify_network,
                         spec_oracle=args.spec_oracle,
                         spec_oracle_timeout_sec=args.spec_oracle_timeout_sec,
+                        spec_oracle_reasoning_effort=args.spec_oracle_reasoning_effort,
                     )
                     repair_cmd = build_tb_command(
                         tb_bin=tb_bin,

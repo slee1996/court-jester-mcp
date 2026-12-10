@@ -1770,6 +1770,7 @@ async fn python_django_runtests_and_sympy_bin_test_route_execute_and_mutate() {
             "#!/usr/bin/env python3\n",
             "# sympy runtests runner\n",
             "import importlib.util, os, sys\n",
+            "sys.stderr.write('sympkg/core/basic.py:3: DeprecationWarning: legacy collections import\\n  from collections import Mapping\\n')\n",
             "top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n",
             "sys.path.insert(0, top)\n",
             "target = [a for a in sys.argv[1:] if not a.startswith('-')][0]\n",
@@ -1878,7 +1879,115 @@ async fn python_django_runtests_and_sympy_bin_test_route_execute_and_mutate() {
             d.domain == FailureDomain::TargetCode
                 && d.kind == FailureKind::AssertionFailure
                 && d.impact == DiagnosticImpact::Gating
+                && d.message.contains("test_fmt")
+                && d.message.contains("AssertionError")
+                && !d.message.contains("DeprecationWarning")
         }),
         "{fail_report:#?}"
     );
+    let fail_test_stage = fail_report
+        .stages
+        .iter()
+        .find(|s| s.name == "test")
+        .expect("sympy fail test stage");
+    let fail_msg = fail_test_stage.message.as_deref().unwrap_or("");
+    assert!(
+        fail_msg.contains("test_fmt") && fail_msg.contains("AssertionError"),
+        "expected structured test failure rather than stderr DeprecationWarning noise: {fail_msg}"
+    );
+    assert!(
+        !fail_msg.contains("DeprecationWarning"),
+        "warning-only stderr must not drown structured failure message: {fail_msg}"
+    );
+}
+
+#[tokio::test]
+async fn python_src_layout_package_imports_owned_instrumented_copy_for_test_quality() {
+    use court_jester::tools::verify::{verify, VerifyOptions};
+    use court_jester::types::{
+        ComplexityMetric, CoverageGate, ExecuteGate, InferredOracleGate, ReportLevel,
+        VerificationVerdict, DEFAULT_PYTHON_DOCKER_IMAGE, DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let pkg_dir = dir.path().join("src").join("mypkg");
+    let tests_dir = dir.path().join("tests");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::create_dir_all(&tests_dir).unwrap();
+    std::fs::write(
+        dir.path().join("pyproject.toml"),
+        "[project]\nname = \"mypkg\"\n",
+    )
+    .unwrap();
+    std::fs::write(pkg_dir.join("__init__.py"), "").unwrap();
+
+    let src_file = pkg_dir.join("calc.py");
+    let src_code = concat!(
+        "def is_adult(age: int) -> bool:\n",
+        "    return age >= 18\n",
+    );
+    std::fs::write(&src_file, src_code).unwrap();
+
+    let test_file = tests_dir.join("test_calc.py");
+    let test_code = concat!(
+        "import unittest\n",
+        "from mypkg.calc import is_adult\n\n",
+        "class CalcTests(unittest.TestCase):\n",
+        "    def test_adult(self):\n",
+        "        self.assertTrue(is_adult(21))\n",
+        "        self.assertFalse(is_adult(12))\n",
+    );
+    std::fs::write(&test_file, test_code).unwrap();
+
+    let diff = concat!(
+        "--- a/src/mypkg/calc.py\n",
+        "+++ b/src/mypkg/calc.py\n",
+        "@@ -1,2 +1,2 @@\n",
+        " def is_adult(age: int) -> bool:\n",
+        "-    return age > 18\n",
+        "+    return age >= 18\n",
+    );
+    let opts = VerifyOptions {
+        test_code: Some(test_code),
+        test_source_file: test_file.to_str(),
+        base_code: None,
+        base_source_file: None,
+        base_project_dir: None,
+        test_runner: TestRunner::Auto,
+        tests_only: false,
+        test_quality_max_mutants: Some(2),
+        complexity_threshold: None,
+        complexity_metric: ComplexityMetric::Cyclomatic,
+        project_dir: dir.path().to_str(),
+        lint_config_path: None,
+        lint_virtual_file_path: None,
+        diff: Some(diff),
+        suppressions: None,
+        suppression_source: None,
+        auto_seed: true,
+        source_file: src_file.to_str(),
+        output_dir: None,
+        report_level: ReportLevel::Full,
+        execute_gate: ExecuteGate::All,
+        coverage_gate: CoverageGate::ChangedExports,
+        inferred_oracle_gate: InferredOracleGate::Advisory,
+        runtime_profile: RuntimeProfile::LocalTrusted,
+        python_docker_image: DEFAULT_PYTHON_DOCKER_IMAGE,
+        typescript_docker_image: DEFAULT_TYPESCRIPT_DOCKER_IMAGE,
+        memory_mb: 512,
+        network: NetworkPolicy::Deny,
+        harness_args: vec![],
+    };
+
+    let report = verify(src_code, &Language::Python, opts).await;
+    assert_eq!(report.verdict, VerificationVerdict::Pass, "{report:#?}");
+    let tq = report
+        .stages
+        .iter()
+        .find(|s| s.name == "test_quality")
+        .and_then(|s| s.detail.as_ref())
+        .expect("src-layout test_quality detail");
+    assert_eq!(tq["baseline_eligible"].as_bool(), Some(true), "{tq:#?}");
+    assert_eq!(tq["counts"]["planned"].as_u64(), Some(1));
+    assert_eq!(tq["counts"]["survived"].as_u64(), Some(1));
 }
